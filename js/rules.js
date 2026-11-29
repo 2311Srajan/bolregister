@@ -73,7 +73,7 @@
       else if (s >= th.bpSys || d >= th.bpDia)
         add('bp_high', 'attention',
           'BP ' + v + ' crosses the alert limit (' + th.bpSys + ' systolic or ' + th.bpDia + ' diastolic). Get it re-checked by the ANM.',
-          'बीपी ' + v + ' चेतावनी सीमा (' + th.bpSys + ' ऊपर / ' + th.bpDia + ' नीचे) पार है। ANM से दोबारा जांच करवाएं।');
+          'बीपी ' + v + ' चेतावनी सीमा पार है (ऊपर वाला ' + th.bpSys + ' या नीचे वाला ' + th.bpDia + ' से ज़्यादा/बराबर)। ANM से दोबारा जांच करवाएं।');
     }
 
     if (!nb && rec.hb) {
