@@ -65,9 +65,9 @@
     months: /(\d+(?:\.\d+)?)\s*(?:months?|mahine|mahina|mahino|महीने|महीना|महिने|महिना|माह)/,
     weeks: /(\d+)\s*(?:weeks?|hafte|हफ्ते|हफ़्ते|सप्ताह)/,
 
-    bpKw: /(?:\bbp\b|\bb\.p\.?|बीपी|बी\.पी\.?|blood pressure|ब्लड प्रेशर|रक्तचाप)[^0-9]{0,12}?(\d{2,3})\s*(?:\/|\\|by|bata|batta|बटा|बाय|बाई|over|upar|ऊपर|par|पर|-)\s*(\d{2,3})/,
+    bpKw: /(?:\bbp\b|\bb\.p\.?|बीपी|बी\.पी\.?|blood pressure|ब्लड प्रेशर|रक्तचाप)[^0-9]{0,12}?(\d{2,3})\s*(?:\/|\\|by|bata|batta|baat|bat|बटा|बट्टा|बटे|बात|बाय|बाई|over|upar|ऊपर|par|पर|-)\s*(\d{2,3})/,
     bpKwSpace: /(?:\bbp\b|बीपी|blood pressure)[^0-9]{0,8}?(\d{2,3})\s+(\d{2,3})(?!\s*(?:kg|kilo|किलो|din|दिन|days?))/,
-    bpBare: /(\d{2,3})\s*(?:\/|by|bata|बटा|बाय|बाई|over)\s*(\d{2,3})/,
+    bpBare: /(\d{2,3})\s*(?:\/|by|bata|बटा|बट्टा|बटे|बात|बाय|बाई|over)\s*(\d{2,3})/,
 
     hb: /(?:\bhb\b|\bh\.b\.?|haemoglobin|hemoglobin|himoglobin|हीमोग्लोबिन|हिमोग्लोबिन|एचबी|एच\.बी\.?)[^0-9]{0,12}?(\d{1,2}(?:\.\d{1,2})?)/,
     temp: /(?:\btemp(?:erature)?\b|tapman|तापमान|टेम्परेचर|bukhar|बुखार|\bfever\b)[^0-9]{0,12}?(\d{2,3}(?:\.\d)?)/,

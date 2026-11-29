@@ -142,4 +142,13 @@ test('ASR variants: "बाई", "अगले हफ्ते", "next month"', 
   assert.strictEqual(e.nextVisitDays, 30);
 });
 
+test('ASR heard "बात" instead of "बटा" (real mic output)', () => {
+  const r = parse('सुनीता 7 महीने की गर्भवती बीपी 130 बात 90 आयरन की गोलियां थी अगली विजिट दो हफ्ते बाद');
+  assert.strictEqual(r.patientId, 'p1');
+  assert.strictEqual(r.monthsPregnant, 7);
+  assert.deepStrictEqual(r.bp, { sys: 130, dia: 90 });
+  assert.ok(r.actions.includes('ifa'));
+  assert.strictEqual(r.nextVisitDays, 14);
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));
