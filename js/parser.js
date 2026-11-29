@@ -57,6 +57,7 @@
     visitKw: new RegExp(KW_VISIT + '[^0-9.।]{0,25}?' + NUM + '\\s*' + VUNIT),
     visitIn: new RegExp('(?:\\bin|\\bafter)\\s+' + NUM + '\\s*(days?|weeks?|months?)'),
     visitBaad: new RegExp(NUM + '\\s*' + VUNIT + '\\s*(?:ke baad|के बाद|baad|bad|बाद|mein|me|में|later)(?![a-z])'),
+    visitNext: /(?:\bnext|\bagle|\bagli|अगले|अगली)\s+(week|hafte|हफ्ते|हफ़्ते|month|mahine|महीने)/,
     visitTomorrow: new RegExp(KW_VISIT + '[^.।]{0,20}?(tomorrow|\\bkal\\b|कल|parso\\w*|परसों)'),
 
     pregKw: /(pregnan|garbh|गर्भ|प्रेग्न|प्रेगन|\bpreg\b|mahine ki|महीने की|महीने का गर्भ|months? along)/,
@@ -64,9 +65,9 @@
     months: /(\d+(?:\.\d+)?)\s*(?:months?|mahine|mahina|mahino|महीने|महीना|महिने|महिना|माह)/,
     weeks: /(\d+)\s*(?:weeks?|hafte|हफ्ते|हफ़्ते|सप्ताह)/,
 
-    bpKw: /(?:\bbp\b|\bb\.p\.?|बीपी|बी\.पी\.?|blood pressure|ब्लड प्रेशर|रक्तचाप)[^0-9]{0,12}?(\d{2,3})\s*(?:\/|\\|by|bata|batta|बटा|बाय|over|upar|ऊपर|par|पर|-)\s*(\d{2,3})/,
+    bpKw: /(?:\bbp\b|\bb\.p\.?|बीपी|बी\.पी\.?|blood pressure|ब्लड प्रेशर|रक्तचाप)[^0-9]{0,12}?(\d{2,3})\s*(?:\/|\\|by|bata|batta|बटा|बाय|बाई|over|upar|ऊपर|par|पर|-)\s*(\d{2,3})/,
     bpKwSpace: /(?:\bbp\b|बीपी|blood pressure)[^0-9]{0,8}?(\d{2,3})\s+(\d{2,3})(?!\s*(?:kg|kilo|किलो|din|दिन|days?))/,
-    bpBare: /(\d{2,3})\s*(?:\/|by|bata|बटा|बाय|over)\s*(\d{2,3})/,
+    bpBare: /(\d{2,3})\s*(?:\/|by|bata|बटा|बाय|बाई|over)\s*(\d{2,3})/,
 
     hb: /(?:\bhb\b|\bh\.b\.?|haemoglobin|hemoglobin|himoglobin|हीमोग्लोबिन|हिमोग्लोबिन|एचबी|एच\.बी\.?)[^0-9]{0,12}?(\d{1,2}(?:\.\d{1,2})?)/,
     temp: /(?:\btemp(?:erature)?\b|tapman|तापमान|टेम्परेचर|bukhar|बुखार|\bfever\b)[^0-9]{0,12}?(\d{2,3}(?:\.\d)?)/,
@@ -205,6 +206,7 @@
     else if ((m = work.match(RE.visitKw))) { days = Math.round(parseFloat(m[1]) * unitDays(m[2])); cut(m); }
     else if ((m = work.match(RE.visitIn))) { days = Math.round(parseFloat(m[1]) * unitDays(m[2])); cut(m); }
     else if ((m = work.match(RE.visitBaad))) { days = Math.round(parseFloat(m[1]) * unitDays(m[2])); cut(m); }
+    else if ((m = work.match(RE.visitNext))) { days = /^(w|h|हफ)/.test(m[1]) ? 7 : 30; cut(m); }
     else if ((m = work.match(RE.visitTomorrow))) { days = /parso|परसों/.test(m[1]) ? 2 : 1; cut(m); }
     if (days != null && days > 0 && days <= 180) { out.nextVisitDays = days; out.nextVisitDate = addDays(today, days); }
     else if (date) { out.nextVisitDate = date; out.nextVisitDays = daysBetween(today, date); }

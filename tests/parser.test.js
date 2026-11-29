@@ -134,4 +134,12 @@ test('Rules: thresholds are configurable', () => {
   assert.strictEqual(g.length, 0);
 });
 
+test('ASR variants: "बाई", "अगले हफ्ते", "next month"', () => {
+  const r = parse('सुनीता बीपी 124 बाई 82, आयरन की गोली दी, अगले हफ्ते फिर आएंगे');
+  assert.deepStrictEqual(r.bp, { sys: 124, dia: 82 });
+  assert.strictEqual(r.nextVisitDays, 7);
+  const e = parse('Rekha BP 120/80, see her next month');
+  assert.strictEqual(e.nextVisitDays, 30);
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));

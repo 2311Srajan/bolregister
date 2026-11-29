@@ -31,7 +31,17 @@
     return L('in ' + n + ' days', n + ' दिन में');
   }
   function go(h) { if (location.hash === h) render(); else location.hash = h; }
-  function initials(n) { var p = String(n || '?').trim().split(/\s+/); return (p[0].charAt(0) + (p[1] ? p[1].charAt(0) : '')).toUpperCase(); }
+  function firstGlyph(w) {
+    if (!w) return '';
+    if (window.Intl && Intl.Segmenter) { var it = new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(w)[Symbol.iterator]().next(); if (!it.done) return it.value.segment; }
+    var m = w.match(/^[\u0900-\u097F][\u093E-\u094F\u0900-\u0903]*/); return m ? m[0] : w.charAt(0);
+  }
+  function initials(n) {
+    var p = String(n || '?').trim().split(/\s+/);
+    if (/[\u0900-\u097F]/.test(p[0])) return firstGlyph(p[0]);
+    return (p[0].charAt(0) + (p[1] ? p[1].charAt(0) : '')).toUpperCase();
+  }
+  function monthsLabel(m) { return Math.max(1, Math.round(m)); }
   function pname(p) { return (lang() === 'hi' && p.nameHi) ? p.nameHi : p.name; }
   function village(p) { return (lang() === 'hi' && p.villageHi) ? p.villageHi : (p.village || ''); }
   function uname(u) { return lang() === 'hi' ? u.nameHi : u.name; }
@@ -99,7 +109,7 @@
   function subline(p) {
     var parts = [];
     if (p.status === 'delivered') parts.push(L('Delivered', 'प्रसव हो गया'));
-    else if (p.type === 'pregnancy') { var m = curMonths(p); if (m != null) parts.push(L(Math.floor(m) + ' months pregnant', Math.floor(m) + ' महीने की गर्भवती')); }
+    else if (p.type === 'pregnancy') { var m = curMonths(p); if (m != null) parts.push(L(monthsLabel(m) + ' months pregnant', monthsLabel(m) + ' महीने की गर्भवती')); }
     else { var d = nbDays(p); parts.push(L('Newborn · ' + d + ' days', 'नवजात · ' + d + ' दिन')); }
     if (village(p)) parts.push(village(p));
     return parts.join(' · ');
@@ -202,7 +212,8 @@
       var h = '<section class="hello"><p>' + greet + ',</p><h2>' + esc(uname(u)) + '</h2><small>' + esc(lang() === 'hi' ? u.areaHi : u.area) + '</small></section>' +
         '<section class="mic-hero-wrap"><button class="mic-hero" data-act="startRecord" aria-label="' + L('Tap and speak', 'टैप करके बोलें') + '"><span class="pulse"></span>' + ic('mic', 54) + '</button>' +
         '<p class="mic-caption">' + L('Tap & speak the visit update', 'टैप करें और विज़िट की जानकारी बोलें') + '</p>' +
-        '<a class="link small" href="#/record" data-act="typeMode">' + ic('keyboard', 16) + ' ' + L('or type instead', 'या टाइप करें') + '</a></section>' +
+        '<a class="link small" href="#/record" data-act="typeMode">' + ic('keyboard', 16) + ' ' + L('or type instead', 'या टाइप करें') + '</a>' +
+        '<a class="ask-pill" href="#/ask">' + ic('speaker', 18) + '<span><b>' + L('Ask by voice', 'बोलकर पूछें') + '</b><small>' + L('“Whose house today?” · “Sunita’s last BP?”', '“आज किसके घर जाना है?” · “सुनीता का बीपी?”') + '</small></span></a></section>' +
         tourCard() +
         '<section class="stat-row">' +
         statCard('#/reminders', b.today.length, L('Due today', 'आज की विज़िट'), 'blue', 'calendar') +
@@ -375,7 +386,7 @@
     for (var k in r.uncertain) d.uncertain[k] = r.uncertain[k];
     if (!r.patientId && r.missing.indexOf('name') >= 0) { d.isNew = true; d.uncertain.name = 'name_missing'; }
     var p = d.patientId ? S.patient(d.patientId) : null;
-    if (p && d.type === 'pregnancy' && d.months == null) { var cm = curMonths(p); if (cm) { d.months = Math.floor(cm); d.notes.months = 'record'; } }
+    if (p && d.type === 'pregnancy' && d.months == null) { var cm = curMonths(p); if (cm) { d.months = monthsLabel(cm); d.notes.months = 'record'; } }
     if (p && d.type === 'newborn' && d.nbDays == null) { d.nbDays = nbDays(p); d.notes.nbDays = 'record'; }
     if (!d.nextVisit) { d.nextVisit = P.util.addDays(today(), suggestGap(d)); d.uncertain.nextVisit = 'suggested'; }
     return d;
@@ -681,7 +692,7 @@
         '</p><p class="muted">' + ic('phone', 13) + ' ' + maskPhone(p.phone) + (isSup() && asha ? ' · ' + L('ASHA: ', 'आशा: ') + esc(uname(asha)) : '') + '</p></div></div>';
       if (p.type === 'pregnancy' && p.status === 'active') {
         var m = curMonths(p) || 0;
-        h += '<div class="card prog"><div class="prog-t"><span>' + L('Pregnancy progress', 'गर्भावस्था प्रगति') + '</span><b>' + Math.floor(m) + ' / 9 ' + L('months', 'महीने') + '</b></div><div class="bar"><i style="width:' + Math.min(100, m / 9 * 100) + '%"></i></div>' +
+        h += '<div class="card prog"><div class="prog-t"><span>' + L('Pregnancy progress', 'गर्भावस्था प्रगति') + '</span><b>' + monthsLabel(m) + ' / 9 ' + L('months', 'महीने') + '</b></div><div class="bar"><i style="width:' + Math.min(100, m / 9 * 100) + '%"></i></div>' +
           '<div class="tri"><span class="' + (m < 3.5 ? 'on' : '') + '">' + L('1st trimester', 'पहली तिमाही') + '</span><span class="' + (m >= 3.5 && m < 6.5 ? 'on' : '') + '">' + L('2nd', 'दूसरी') + '</span><span class="' + (m >= 6.5 ? 'on' : '') + '">' + L('3rd', 'तीसरी') + '</span></div></div>';
       }
       if (a) {
@@ -727,7 +738,7 @@
         inp('nameHi', L('Name (Hindi)', 'नाम (हिंदी)'), p.nameHi) +
         '<div class="f-preg"' + (p.type === 'newborn' ? ' hidden' : '') + '>' + inp('age', L('Age (years)', 'उम्र (साल)'), p.age, 'number', 'min="12" max="55"') +
         inp('husband', L('Husband\'s name', 'पति का नाम'), p.husband) +
-        inp('months', L('Months pregnant (today)', 'गर्भ के महीने (आज)'), cm != null ? Math.floor(cm) : '', 'number', 'min="1" max="10" step="0.5"') + '</div>' +
+        inp('months', L('Months pregnant (today)', 'गर्भ के महीने (आज)'), cm != null ? monthsLabel(cm) : '', 'number', 'min="1" max="10" step="0.5"') + '</div>' +
         '<div class="f-nb"' + (p.type !== 'newborn' ? ' hidden' : '') + '>' + inp('motherName', L('Mother\'s name', 'मां का नाम'), p.motherName) +
         inp('birthDate', L('Date of birth', 'जन्म तिथि'), p.birthDate, 'date', 'max="' + today() + '"') + '</div>' +
         inp('village', L('Village', 'गांव'), p.village) +
@@ -833,6 +844,75 @@
     return '<' + (href ? 'a href="' + href + '"' : 'div') + ' class="kpi ' + color + '"><span class="k-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></' + (href ? 'a' : 'div') + '>';
   }
 
+  /* ---------- ask the register by voice ---------- */
+  function nameList(arr) { var n = arr.slice(0, 5).map(pname); var more = arr.length - n.length; return n.join(', ') + (more > 0 ? L(' and ' + more + ' more', ' और ' + more + ' अन्य') : ''); }
+  function patientSummary(p) {
+    var v = lastVisit(p), hi = lang() === 'hi', parts = [pname(p)];
+    if (p.type === 'pregnancy' && p.status === 'active') parts.push(hi ? monthsLabel(curMonths(p)) + ' महीने की गर्भवती' : monthsLabel(curMonths(p)) + ' months pregnant');
+    if (p.type === 'newborn') parts.push(hi ? 'नवजात, ' + nbDays(p) + ' दिन' : 'newborn, ' + nbDays(p) + ' days old');
+    if (v) {
+      parts.push((hi ? 'पिछली विज़िट ' : 'last visit ') + fmtDate(v.date, { day: 'numeric', month: 'long' }));
+      if (v.bp) parts.push(hi ? 'बीपी ' + v.bp.sys + ' बटा ' + v.bp.dia : 'BP ' + v.bp.sys + ' over ' + v.bp.dia);
+      if (v.hb) parts.push(hi ? 'हीमोग्लोबिन ' + v.hb : 'haemoglobin ' + v.hb);
+      if (v.weight) parts.push(hi ? 'वजन ' + v.weight + ' किलो' : 'weight ' + v.weight + ' kilos');
+    }
+    if (p.nextVisit && p.status === 'active') parts.push((hi ? 'अगली विज़िट ' : 'next visit ') + relDay(p.nextVisit));
+    var a = attention(p); if (a) parts.push(hi ? 'ध्यान दें: ' + v.flags[0].hi.split(/[.।](?=\s|$)/)[0] : 'Attention: ' + v.flags[0].en.split(/[.।](?=\s|$)/)[0]);
+    return { text: parts.join(hi ? '। ' : '. '), items: [p] };
+  }
+  function answerQuery(q) {
+    var s = P.normalize(q), b = reminderBuckets(), list = myPatients(), hi = lang() === 'hi';
+    var hits = list.filter(function (p) {
+      var nm = (p.type === 'newborn' ? (p.motherName || '') : p.name).toLowerCase().split(' ')[0];
+      var nh = (p.type === 'newborn' ? (p.motherNameHi || '') : (p.nameHi || '')).split(' ')[0];
+      return (nm.length > 2 && s.indexOf(nm) >= 0) || (nh && s.indexOf(nh) >= 0);
+    });
+    if (hits.length) return patientSummary(hits[0]);
+    if (/(khatr|खतर|risk|जोखिम|ध्यान|attention|danger|high|serious|गंभीर)/.test(s)) {
+      if (!b.attention.length) return { text: L('No patient is flagged right now.', 'अभी कोई मरीज़ चिह्नित नहीं है।'), items: [] };
+      return { text: L(b.attention.length + ' need attention: ' + nameList(b.attention) + '.', b.attention.length + ' मरीज़ों पर ध्यान देना है: ' + nameList(b.attention) + '।'), items: b.attention };
+    }
+    if (/(baki|baaki|बाकी|overdue|छूट|chhut|late|देर|miss)/.test(s)) {
+      if (!b.overdue.length) return { text: L('No overdue visits. Well done!', 'कोई विज़िट बाकी नहीं। शाबाश!'), items: [] };
+      return { text: L(b.overdue.length + ' visits are overdue: ' + nameList(b.overdue) + '.', b.overdue.length + ' विज़िट देरी से बाकी हैं: ' + nameList(b.overdue) + '।'), items: b.overdue };
+    }
+    if (/(kitn|कितन|how many|count|total|\bkul\b|कुल)/.test(s)) {
+      var preg = list.filter(function (p) { return p.status === 'active' && p.type === 'pregnancy'; }).length;
+      var nb = list.filter(function (p) { return p.status === 'active' && p.type === 'newborn'; }).length;
+      return { text: L(preg + ' active pregnancies and ' + nb + ' newborns in your register.', 'आपके रजिस्टर में ' + preg + ' गर्भवती महिलाएं और ' + nb + ' नवजात हैं।'), items: [] };
+    }
+    if (/(aaj|आज|today|ghar|घर|plan|visit|विज़िट|विजिट|kaha|कहां|कहाँ|jaana|जाना)/.test(s)) {
+      var todo = b.overdue.concat(b.today);
+      if (!todo.length) return { text: L('No visits due today.', 'आज कोई विज़िट नहीं है।'), items: [] };
+      return { text: L('Today: ' + todo.length + ' visits. ' + nameList(todo) + '.' + (b.overdue.length ? ' ' + b.overdue.length + ' of them are overdue.' : ''), 'आज ' + todo.length + ' घर जाना है: ' + nameList(todo) + '।' + (b.overdue.length ? ' इनमें ' + b.overdue.length + ' देरी से हैं।' : '')), items: todo };
+    }
+    return null;
+  }
+  var ASK_EX = [['आज किसके घर जाना है?', 'Whose house do I visit today?'], ['किस पर ध्यान देना है?', 'Who is high risk?'], ['सुनीता का पिछला बीपी?', 'Sunita’s last BP?'], ['कितनी गर्भवती महिलाएं हैं?', 'How many pregnancies?'], ['कौन सी विज़िट बाकी है?', 'Which visits are overdue?']];
+  V.ask = {
+    render: function () {
+      var a = state.askAnswer;
+      var h = '<div class="record"><div class="mic-wrap" id="micWrap"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>' +
+        '<button class="mic-big" data-act="askListen" id="micBtn" aria-label="' + L('Ask by voice', 'बोलकर पूछें') + '">' + ic('mic', 52) + '</button></div>' +
+        '<div class="rec-status" id="recStatus">' + L('Ask your register anything', 'अपने रजिस्टर से कुछ भी पूछें') + '</div>' +
+        '<form id="askForm" class="ask-form"><input id="askQ" value="' + esc(state.askQ || '') + '" placeholder="' + esc(L('Or type a question…', 'या सवाल लिखें…')) + '" autocomplete="off"><button class="btn primary" type="submit">' + L('Ask', 'पूछें') + '</button></form>' +
+        '<div class="chips ask-ex">' + ASK_EX.map(function (x, i) { return '<button class="tchip" data-act="askEx" data-i="' + i + '">' + esc(lang() === 'hi' ? x[0] : x[1]) + '</button>'; }).join('') + '</div>';
+      if (a) h += '<div class="card answer"><div class="card-h"><h3>' + ic('speaker', 18) + ' ' + L('Answer', 'जवाब') + '</h3><button class="link small" data-act="askSpeak">' + L('Play again', 'फिर सुनें') + '</button></div><p>' + esc(a.text) + '</p>' + (a.items.length ? '<div class="list">' + a.items.slice(0, 8).map(function (p) { return pRow(p); }).join('') + '</div>' : '') + '</div>';
+      h += '</div>';
+      return shell({ title: L('Ask by voice', 'बोलकर पूछें'), back: true, nav: false }, h);
+    },
+    mount: function () {
+      document.getElementById('askForm').addEventListener('submit', function (e) { e.preventDefault(); runAsk(document.getElementById('askQ').value); });
+      if (state.askSpeakPending && state.askAnswer) { state.askSpeakPending = false; setTimeout(function () { speak(state.askAnswer.text); }, 250); }
+    }
+  };
+  function runAsk(q) {
+    q = (q || '').trim(); if (!q) return;
+    state.askQ = q;
+    state.askAnswer = answerQuery(q) || { text: L('Sorry, I didn’t understand. Try: “Whose house today?” or a patient’s name.', 'माफ़ कीजिए, समझ नहीं आया। ऐसे पूछें: “आज किसके घर जाना है?” या मरीज़ का नाम बोलें।'), items: [] };
+    state.askSpeakPending = true; S.log(state.user.id, 'ask'); rerender();
+  }
+
   /* ---------- printable register ---------- */
   V.print = {
     render: function () {
@@ -841,7 +921,7 @@
       var rows = list.map(function (p, i) {
         var v = lastVisit(p), a = attention(p);
         return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(pname(p)) + '</b><br><small>' + esc(village(p)) + '</small></td><td>' +
-          (p.type === 'pregnancy' ? L('ANC', 'गर्भ') + ' · ' + Math.floor(curMonths(p) || 0) + L(' m', ' मा') : L('Newborn', 'नवजात') + ' · ' + nbDays(p) + L(' d', ' दि')) + '</td><td>' +
+          (p.type === 'pregnancy' ? L('ANC', 'गर्भ') + ' · ' + monthsLabel(curMonths(p) || 0) + L(' m', ' मा') : L('Newborn', 'नवजात') + ' · ' + nbDays(p) + L(' d', ' दि')) + '</td><td>' +
           (v ? fmtDate(v.date) : '—') + '</td><td>' + (v && v.bp ? v.bp.sys + '/' + v.bp.dia : '—') + '</td><td>' + (v && v.hb ? v.hb : '—') + '</td><td>' + (v && v.weight ? v.weight : '—') + '</td><td>' +
           (v && v.actions.length ? v.actions.map(function (k) { return label('actions', k); }).join(', ') : '—') + '</td><td>' + (p.nextVisit ? fmtDate(p.nextVisit) : '—') + '</td><td>' +
           (a ? '<b class="' + a + '">' + (a === 'urgent' ? L('Urgent', 'तुरंत') : L('Review', 'समीक्षा')) + '</b>' : '✓') + '</td></tr>';
@@ -939,6 +1019,13 @@
       S.session.set({ uid: state.user.id }); S.log(state.user.id, 'demo-login'); state.lastActive = Date.now();
       go('#/home');
     },
+    askListen: function () {
+      setRecUI('listening', L('Listening…', 'सुन रहे हैं…'));
+      listenOnce(function (alts) { runAsk(alts[0]); }, L('Ask your question…', 'अपना सवाल बोलें…'));
+      setTimeout(function () { var w = document.getElementById('micWrap'); if (w && w.className.indexOf('listening') >= 0) setRecUI('idle', L('Ask your register anything', 'अपने रजिस्टर से कुछ भी पूछें')); }, 8000);
+    },
+    askEx: function (el) { var x = ASK_EX[+el.getAttribute('data-i')]; runAsk(lang() === 'hi' ? x[0] : x[1]); },
+    askSpeak: function () { if (state.askAnswer) speak(state.askAnswer.text); },
     tourDone: function () { try { localStorage.setItem('bolregister.tourDone', '1'); } catch (e) { } rerender(); },
     doPrint: function () { window.print(); },
     startRecord: function (el, e) { e.preventDefault(); state.autoStart = true; var pid = el.getAttribute('data-pid'); go(pid ? '#/record/' + pid : '#/record'); },
@@ -989,7 +1076,7 @@
       var rows = [['id', 'name', 'name_hi', 'type', 'status', 'asha', 'village', 'age', 'months_or_days', 'last_visit', 'last_bp', 'last_hb', 'last_weight', 'next_visit', 'alert_level']];
       myPatients().forEach(function (p) {
         var v = lastVisit(p);
-        rows.push([p.id, p.name, p.nameHi || '', p.type, p.status, p.ashaId, p.village || '', p.age || '', p.type === 'pregnancy' ? Math.floor(curMonths(p) || 0) + 'm' : nbDays(p) + 'd',
+        rows.push([p.id, p.name, p.nameHi || '', p.type, p.status, p.ashaId, p.village || '', p.age || '', p.type === 'pregnancy' ? monthsLabel(curMonths(p) || 0) + 'm' : nbDays(p) + 'd',
           v ? v.date : '', v && v.bp ? v.bp.sys + '/' + v.bp.dia : '', v && v.hb || '', v && v.weight || '', p.nextVisit || '', attention(p) || 'normal']);
       });
       var csv = '﻿' + rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
