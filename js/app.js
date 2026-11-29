@@ -534,7 +534,7 @@
 
   function aiBadge(d) {
     if (d.ai) {
-      var eng = d.ai.engine === 'builtin' ? L('on-device Chrome AI', 'ऑन-डिवाइस Chrome AI') : 'Gemini';
+      var eng = d.ai.engine === 'builtin' ? L('on-device Chrome AI', 'ऑन-डिवाइस Chrome AI') : d.ai.engine === 'proxy' ? L('Gemini via BolRegister AI server', 'Gemini (BolRegister AI सर्वर)') : 'Gemini';
       var n = d.ai.added.length + d.ai.differ.length;
       return '<div class="ai-badge ok">' + ic('shield', 16) + '<span><b>' + L('AI cross-check', 'AI दोबारा जांच') + '</b> · ' + esc(eng) + '<br>' +
         L(d.ai.agreed.length + ' fields agreed ✓' + (n ? ' · ' + n + ' need your check' : ''), d.ai.agreed.length + ' जानकारी मेल खाई ✓' + (n ? ' · ' + n + ' आपकी जांच के लिए' : '')) + '</span></div>';
@@ -1141,6 +1141,7 @@
       '<p class="muted small">' + L('A second, independent extraction of every voice note. Agreement shows ✓ AI; any difference turns the field yellow for you to decide. Without AI the app works fully on-device.', 'हर आवाज़ नोट की दूसरी, अलग जांच। मेल खाए तो ✓ AI; अलग हो तो बॉक्स पीला और फ़ैसला आपका। AI के बिना भी ऐप पूरी तरह फ़ोन पर चलता है।') + '</p>' +
       row(L('Mode', 'मोड'), '<div class="seg small">' + [['auto', L('Auto', 'ऑटो')], ['gemini', 'Gemini'], ['off', L('Off', 'बंद')]].map(function (o) { return '<button class="' + (a.mode === o[0] ? 'on' : '') + '" data-act="aiMode" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>') +
       '<p class="muted small">' + L('Auto: uses Chrome’s built-in on-device AI when the device has it (no key, nothing leaves the phone), otherwise your Gemini key if added.', 'ऑटो: डिवाइस पर Chrome का built-in AI हो तो वही (कोई key नहीं, डेटा फ़ोन से बाहर नहीं), वरना आपकी Gemini key।') + '</p>' +
+      row(L('BolRegister AI server', 'BolRegister AI सर्वर'), '<span class="tag ' + (window.BolAI && window.BolAI.cfg().proxy ? 'ok">' + L('Connected — no key needed', 'जुड़ा है — key की ज़रूरत नहीं') : 'new">' + L('Not set', 'सेट नहीं')) + '</span>') +
       '<label class="f"><span>' + L('Gemini API key (optional, stays in this browser only)', 'Gemini API key (वैकल्पिक, सिर्फ़ इसी ब्राउज़र में)') + '</span><input type="password" id="aiKey" autocomplete="off" value="' + esc(a.key || '') + '" placeholder="AIza…"></label>' +
       '<label class="f"><span>' + L('Model', 'मॉडल') + '</span><input id="aiModel" value="' + esc(a.model || 'gemini-2.5-flash') + '"></label>' +
       '<p class="muted small">' + L('Privacy: the patient’s name and phone numbers are removed before a note is sent to Gemini.', 'गोपनीयता: Gemini को भेजने से पहले मरीज़ का नाम और फ़ोन नंबर हटा दिए जाते हैं।') + '</p>' +

@@ -23,7 +23,7 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 |---|---|
 | Voice recording | Web Speech API (`hi-IN` / `en-IN`), live transcript, pulsing mic, waveform, timer, auto-stop |
 | AI extraction | On-device engine (`js/parser.js`) for Devanagari, Roman Hindi and English: Hindi number words (सात, do hafte, साढ़े), Devanagari digits, "130 बटा 90", negation ("sujan nahi"), °F→°C, grams→kg, fuzzy name matching |
-| **AI cross-check** | A second, independent extraction by AI: Chrome's **built-in on-device AI** (Gemini Nano, no key, nothing leaves the phone) or **Gemini** with your own key (entered in Settings, stored only in the browser, never in this repo). Fields both engines agree on get **✓ AI**. Disagreements and AI-only values turn **yellow** so the worker decides ("Keep mine" / "Use AI value"). The patient's name and phone numbers are removed before anything is sent to Gemini |
+| **AI cross-check** | A second, independent extraction by AI: Chrome's **built-in on-device AI** (Gemini Nano, no key, nothing leaves the phone) or **Gemini** with your own key (entered in Settings, stored only in the browser, never in this repo). Fields both engines agree on get **✓ AI**. Disagreements and AI-only values turn **yellow** so the worker decides ("Keep mine" / "Use AI value"). The patient's name and phone numbers are removed before anything is sent to Gemini. A small **AI proxy** ([proxy/](proxy/), a Cloudflare Worker) keeps the key as a server secret, so evaluators get the AI cross-check with **no key at all** |
 | Confirmation screen | Editable fields, read-back aloud (TTS), uncertain fields must be confirmed, so **nothing uncertain is saved silently** |
 | Maternal health monitoring | Pregnancy progress + trimester, ANC history timeline, newborn (HBNC) visits |
 | Configurable clinical rules | `js/rules.js`: BP, Hb, maternal age, newborn weight, fever, danger signs. Thresholds can be edited by the ANM in Settings. Rules only **flag and refer**; they never diagnose or prescribe |
@@ -72,7 +72,9 @@ node tests/parser.test.js   # 17 tests: Hindi, Hinglish, English, negation, newb
 index.html            app shell (PWA)
 css/styles.css        mobile-first UI: soft blue/white, 48px+ touch targets
 js/parser.js          voice-note → structured record (+ uncertainty per field)
-js/ai.js              optional AI cross-check (Chrome built-in AI / Gemini BYO key)
+js/ai.js              optional AI cross-check (Chrome built-in AI / Gemini BYO key / AI proxy)
+js/config.js          public config (AI proxy URL, no secrets)
+proxy/worker.js       Cloudflare Worker: holds the Gemini key as a secret
 js/rules.js           configurable clinical alert rules (flag & refer only)
 js/store.js           on-device store, demo seed data, PIN hashing
 js/app.js             screens, speech recognition, read-back, reminders, dashboard

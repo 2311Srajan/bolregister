@@ -6,8 +6,10 @@
  *
  * Engines (first available wins in "auto" mode):
  *   1. Chrome built-in AI (Gemini Nano, Prompt API) — runs on the device, no key, no data leaves the phone.
- *   2. Gemini API with the user's OWN key, entered in Settings and kept only in this browser
- *      (never in the repo). The transcript is sent with the patient's name and phone numbers removed.
+ *   2. Gemini API with the user's OWN key, entered in Settings and kept only in this browser.
+ *   3. BolRegister AI proxy (proxy/worker.js on Cloudflare) — the key lives on the server as a secret,
+ *      so evaluators get the AI cross-check with no key at all. URL set in js/config.js (not a secret).
+ * In every cloud case the patient's name and phone numbers are removed before the note leaves the device.
  * No engine → app works exactly as before (rules only).
  */
 (function (root) {
@@ -29,7 +31,8 @@
   function cfg() {
     var s = root.Store && root.Store.getSettings();
     var a = (s && s.ai) || {};
-    return { mode: a.mode || 'auto', key: a.key || '', model: a.model || 'gemini-2.5-flash' };
+    var conf = root.BOLREGISTER_CONFIG || {};
+    return { mode: a.mode || 'auto', key: a.key || '', model: a.model || 'gemini-2.5-flash', proxy: conf.aiProxyUrl || '' };
   }
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms); })]);
@@ -62,6 +65,11 @@
       return ((j.candidates || [])[0] || {}).content.parts.map(function (p) { return p.text || ''; }).join('');
     });
   }
+  function viaProxy(text, c) {
+    return fetch(c.proxy, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { return j.text || ''; });
+  }
   function clean(o) {
     if (!o || typeof o !== 'object') return null;
     function n(v) { var x = v === '' || v == null ? null : +v; return isFinite(x) ? x : null; }
@@ -79,8 +87,8 @@
   function engine() {
     var c = cfg();
     if (c.mode === 'off') return Promise.resolve(null);
-    if (c.mode === 'gemini') return Promise.resolve(c.key ? 'gemini' : null);
-    return builtinAvailable().then(function (ok) { return ok ? 'builtin' : (c.key ? 'gemini' : null); });
+    if (c.mode === 'gemini') return Promise.resolve(c.key ? 'gemini' : (c.proxy ? 'proxy' : null));
+    return builtinAvailable().then(function (ok) { return ok ? 'builtin' : (c.key ? 'gemini' : (c.proxy ? 'proxy' : null)); });
   }
 
   /* Remove the patient's name and any phone-like numbers before text leaves the device. */
@@ -98,10 +106,10 @@
     return engine().then(function (e) {
       if (!e) return { engine: null };
       var c = cfg(), safe = redact(text, names);
-      var run = e === 'builtin' ? withTimeout(viaBuiltin(safe), 15000) : withTimeout(viaGemini(safe, c), 12000);
+      var run = e === 'builtin' ? withTimeout(viaBuiltin(safe), 15000) : e === 'proxy' ? withTimeout(viaProxy(safe, c), 12000) : withTimeout(viaGemini(safe, c), 12000);
       return run.then(function (raw) { return { engine: e, data: parseJSON(raw) }; });
     });
   }
 
-  root.BolAI = { extract: extract, engine: engine, redact: redact, SYS: SYS };
+  root.BolAI = { extract: extract, engine: engine, redact: redact, cfg: cfg, SYS: SYS };
 })(typeof self !== 'undefined' ? self : this);
