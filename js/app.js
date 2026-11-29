@@ -170,6 +170,9 @@
       var h = '<div class="login"><div class="login-top"><button class="lang-btn wide" data-act="toggleLang">' + (lang() === 'hi' ? 'English' : 'हिंदी') + '</button></div>' +
         '<div class="brand-big"><div class="logo">' + ic('mic', 42) + '</div><h1>BolRegister</h1><p>' + L('Speak the visit. The register fills itself.', 'बोलिए — रजिस्टर अपने आप भरेगा।') + '</p></div>';
       if (!state.loginUser) {
+        h += '<div class="quick"><p><b>' + L('Judging? Try it in one tap', 'जल्दी आज़माएं — एक टैप में') + '</b></p><div class="btn-row">' +
+          '<button class="btn primary" data-act="quickLogin" data-id="asha1">' + ic('mic', 18) + ' ' + L('Try as ASHA', 'आशा के रूप में') + '</button>' +
+          '<button class="btn ghost" data-act="quickLogin" data-id="anm1">' + ic('chart', 18) + ' ' + L('Try as ANM', 'ANM के रूप में') + '</button></div></div>';
         h += '<h2 class="lbl">' + L('Choose your profile', 'अपनी प्रोफ़ाइल चुनें') + '</h2><div class="user-list">' +
           S.users().map(function (u) {
             return '<button class="user-card" data-act="pickUser" data-id="' + u.id + '"><span class="avatar ' + (u.role === 'supervisor' ? 'sup' : '') + '">' + esc(initials(u.name)) + '</span>' +
@@ -200,6 +203,7 @@
         '<section class="mic-hero-wrap"><button class="mic-hero" data-act="startRecord" aria-label="' + L('Tap and speak', 'टैप करके बोलें') + '"><span class="pulse"></span>' + ic('mic', 54) + '</button>' +
         '<p class="mic-caption">' + L('Tap & speak the visit update', 'टैप करें और विज़िट की जानकारी बोलें') + '</p>' +
         '<a class="link small" href="#/record" data-act="typeMode">' + ic('keyboard', 16) + ' ' + L('or type instead', 'या टाइप करें') + '</a></section>' +
+        tourCard() +
         '<section class="stat-row">' +
         statCard('#/reminders', b.today.length, L('Due today', 'आज की विज़िट'), 'blue', 'calendar') +
         statCard('#/reminders', b.overdue.length, L('Overdue', 'बाकी विज़िट'), 'amber', 'clock') +
@@ -211,6 +215,25 @@
       return shell({ active: 'home' }, h);
     }
   };
+  function tourCard() {
+    try { if (localStorage.getItem('bolregister.tourDone')) return ''; } catch (e) { }
+    return '<section class="card tour"><div class="card-h"><h3>' + ic('mic', 18) + ' ' + L('60-second tour', '60 सेकंड का टूर') + '</h3><button class="link small" data-act="tourDone">' + L('Got it', 'ठीक है') + '</button></div><ol>' +
+      '<li>' + L('Tap the big mic and speak a visit update (Hindi or English). No mic? Use “type instead” → Demo sentences.', 'बड़ा माइक दबाकर विज़िट की जानकारी बोलें (हिंदी या English)। माइक नहीं? “टाइप करें” → डेमो वाक्य।') + '</li>' +
+      '<li>' + L('Listen to the read-back, confirm any yellow field, then save.', 'पढ़कर सुनाई गई जानकारी सुनें, पीले बॉक्स की पुष्टि करें, सेव करें।') + '</li>' +
+      '<li>' + L('See the reminder, send it on WhatsApp, and open the Dashboard.', 'रिमाइंडर देखें, WhatsApp पर भेजें, और डैशबोर्ड खोलें।') + '</li></ol></section>';
+  }
+  function waLink(p, dateIso) {
+    var asha = S.user(p.ashaId) || state.user;
+    var nm = p.type === 'newborn' ? (p.motherNameHi || p.motherName || p.nameHi || p.name) : (p.nameHi || p.name);
+    var d = P.util.parseISO(dateIso).toLocaleDateString('hi-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    var msg = 'नमस्ते ' + nm + ' जी, ' + (p.type === 'newborn' ? 'आपके शिशु की अगली जांच ' : 'आपकी अगली जांच ') + d + ' को है। कृपया घर पर रहें। — ' + (asha ? asha.nameHi : '') + ' (आशा)';
+    var ph = String(p.phone || '').replace(/\D/g, '');
+    return 'https://wa.me/' + (ph.length === 10 ? '91' + ph : '') + '?text=' + encodeURIComponent(msg);
+  }
+  function waBtn(p, dateIso, cls) {
+    if (!dateIso) return '';
+    return '<a class="btn wa ' + (cls || '') + '" target="_blank" rel="noopener" href="' + esc(waLink(p, dateIso)) + '">' + ic('phone', 18) + ' ' + L('Send reminder on WhatsApp', 'WhatsApp पर रिमाइंडर भेजें') + '</a>';
+  }
   function statCard(href, n, text, color, icon) {
     return '<a class="stat ' + color + '" href="' + href + '"><span class="st-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></a>';
   }
@@ -602,7 +625,8 @@
       var h = '<div class="saved-hero"><div class="big-check">' + ic('check', 46) + '</div><h2>' + L('Record saved', 'रिकॉर्ड सेव हो गया') + '</h2><p>' + esc(pname(p)) + ' · ' + esc(fmtDate(v.date, { day: 'numeric', month: 'long' })) + '</p></div>' +
         flagsHtml(v.flags) +
         '<div class="card reminder-card"><span class="rc-ic">' + ic('bell') + '</span><div><b>' + L('Follow-up reminder set', 'फॉलो-अप रिमाइंडर सेट') + '</b><span>' + esc(fmtDate(v.nextVisit, { weekday: 'long', day: 'numeric', month: 'long' })) + ' · ' + esc(relDay(v.nextVisit)) + '</span></div></div>' +
-        '<div class="card"><div class="card-h"><h3>' + L('Saved details', 'सेव की गई जानकारी') + '</h3><span class="tag ok">' + (v.source === 'voice' ? ic('mic', 12) + ' ' + L('Voice', 'आवाज़') : ic('keyboard', 12) + ' ' + L('Typed', 'टाइप')) + '</span></div>' + visitDetails(v) + '</div>' +
+        waBtn(p, v.nextVisit, 'block') +
+        '<div class="card" style="margin-top:14px"><div class="card-h"><h3>' + L('Saved details', 'सेव की गई जानकारी') + '</h3><span class="tag ok">' + (v.source === 'voice' ? ic('mic', 12) + ' ' + L('Voice', 'आवाज़') : ic('keyboard', 12) + ' ' + L('Typed', 'टाइप')) + '</span></div>' + visitDetails(v) + '</div>' +
         '<div class="btn-col"><a class="btn primary block" href="#/record" data-act="startRecord">' + ic('mic') + ' ' + L('Record next visit', 'अगली विज़िट रिकॉर्ड करें') + '</a>' +
         '<div class="btn-row"><a class="btn ghost" href="#/patient/' + p.id + '">' + L('View patient', 'मरीज़ देखें') + '</a><a class="btn ghost" href="#/dashboard">' + L('Dashboard', 'डैशबोर्ड') + '</a></div></div>';
       return shell({ title: '', active: 'home' }, h);
@@ -672,6 +696,7 @@
         mini(L('Weight', 'वजन'), v && v.weight ? v.weight + ' kg' : '—') +
         mini(L('Next visit', 'अगली विज़िट'), p.nextVisit ? fmtDate(p.nextVisit) : '—', dueState(p)) + '</div>';
       if (p.status === 'active') h += '<a class="btn primary block" href="#/record/' + p.id + '" data-act="startRecord" data-pid="' + p.id + '">' + ic('mic') + ' ' + L('Record visit by voice', 'आवाज़ से विज़िट रिकॉर्ड करें') + '</a>';
+      if (p.status === 'active' && p.nextVisit) h += waBtn(p, p.nextVisit, 'block');
       h += '<div class="btn-row"><a class="btn ghost" href="#/edit/' + p.id + '">' + ic('edit', 18) + ' ' + L('Edit details', 'जानकारी बदलें') + '</a>' + (p.phone ? '<a class="btn ghost" href="tel:' + esc(p.phone) + '">' + ic('phone', 18) + ' ' + L('Call', 'कॉल') + '</a>' : '') + '</div>';
       h += '<h3 class="sec-h">' + L('Visit history', 'विज़िट इतिहास') + ' (' + (p.visits || []).length + ')</h3><div class="timeline">' +
         (p.visits || []).slice().reverse().map(function (x) {
@@ -791,6 +816,7 @@
         (b.attention.length ? b.attention.slice(0, 5).map(function (p) { var f = lastVisit(p).flags[0]; return pRow(p, (lang() === 'hi' ? f.hi : f.en).split(/[.।](?=\s|$)/)[0]); }).join('') : '<p class="empty">' + L('Nothing flagged', 'कुछ चिह्नित नहीं') + '</p>') + '</div>';
       // voice usage
       h += '<div class="card voice-card">' + ic('mic', 20) + '<div><b>' + voiceN + ' ' + L('records captured by voice', 'रिकॉर्ड आवाज़ से दर्ज') + '</b><small>' + L('≈ ' + voiceN * 4 + ' min of writing saved (est. 4 min per paper entry)', '≈ ' + voiceN * 4 + ' मिनट लिखने का समय बचा (अनुमान: 4 मिनट प्रति कागज़ी एंट्री)') + '</small></div></div>';
+      h += '<a class="btn ghost block" href="#/print">' + ic('download', 18) + ' ' + L('Print monthly register (paper format)', 'मासिक रजिस्टर प्रिंट करें (कागज़ी प्रारूप)') + '</a>';
       if (isSup()) {
         h += '<div class="card"><div class="card-h"><h3>' + L('ASHA performance', 'आशा प्रदर्शन') + '</h3></div><table class="tbl"><thead><tr><th>' + L('ASHA', 'आशा') + '</th><th>' + L('Patients', 'मरीज़') + '</th><th>' + L('Visits 30d', 'विज़िट 30दि') + '</th><th>' + L('Overdue', 'बाकी') + '</th><th>' + L('Alerts', 'अलर्ट') + '</th></tr></thead><tbody>' +
           S.users().filter(function (u) { return u.role === 'asha'; }).map(function (u) {
@@ -806,6 +832,27 @@
   function kpi(n, text, icon, color, href) {
     return '<' + (href ? 'a href="' + href + '"' : 'div') + ' class="kpi ' + color + '"><span class="k-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></' + (href ? 'a' : 'div') + '>';
   }
+
+  /* ---------- printable register ---------- */
+  V.print = {
+    render: function () {
+      var t = today(), list = myPatients().filter(function (p) { return p.status === 'active'; });
+      var monthName = P.util.parseISO(t).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
+      var rows = list.map(function (p, i) {
+        var v = lastVisit(p), a = attention(p);
+        return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(pname(p)) + '</b><br><small>' + esc(village(p)) + '</small></td><td>' +
+          (p.type === 'pregnancy' ? L('ANC', 'गर्भ') + ' · ' + Math.floor(curMonths(p) || 0) + L(' m', ' मा') : L('Newborn', 'नवजात') + ' · ' + nbDays(p) + L(' d', ' दि')) + '</td><td>' +
+          (v ? fmtDate(v.date) : '—') + '</td><td>' + (v && v.bp ? v.bp.sys + '/' + v.bp.dia : '—') + '</td><td>' + (v && v.hb ? v.hb : '—') + '</td><td>' + (v && v.weight ? v.weight : '—') + '</td><td>' +
+          (v && v.actions.length ? v.actions.map(function (k) { return label('actions', k); }).join(', ') : '—') + '</td><td>' + (p.nextVisit ? fmtDate(p.nextVisit) : '—') + '</td><td>' +
+          (a ? '<b class="' + a + '">' + (a === 'urgent' ? L('Urgent', 'तुरंत') : L('Review', 'समीक्षा')) + '</b>' : '✓') + '</td></tr>';
+      }).join('');
+      var h = '<div class="print-head"><h2>' + L('Maternal & Newborn Visit Register', 'मातृ एवं नवजात विज़िट रजिस्टर') + '</h2><p>' + esc(uname(state.user)) + ' · ' + esc(lang() === 'hi' ? state.user.areaHi : state.user.area) + ' · ' + esc(monthName) + '</p></div>' +
+        '<button class="btn primary block no-print" data-act="doPrint">' + ic('download', 18) + ' ' + L('Print / Save as PDF', 'प्रिंट करें / PDF सेव करें') + '</button>' +
+        '<div class="print-wrap"><table class="ptbl"><thead><tr><th>#</th><th>' + L('Name / village', 'नाम / गांव') + '</th><th>' + L('Stage', 'अवस्था') + '</th><th>' + L('Last visit', 'पिछली विज़िट') + '</th><th>BP</th><th>Hb</th><th>' + L('Wt', 'वजन') + '</th><th>' + L('Given', 'दिया') + '</th><th>' + L('Next', 'अगली') + '</th><th>' + L('Alert', 'चेतावनी') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<p class="muted small">' + L('Generated by BolRegister from voice records · alerts are rule-based, not a diagnosis.', 'BolRegister द्वारा आवाज़ रिकॉर्ड से बनाया गया · चेतावनी नियम-आधारित है, निदान नहीं।') + '</p>';
+      return shell({ title: L('Register', 'रजिस्टर'), back: true, nav: false, cls: 'print-view' }, h);
+    }
+  };
 
   /* ---------- settings ---------- */
   V.settings = {
@@ -887,6 +934,13 @@
       }
       render();
     },
+    quickLogin: function (el) {
+      state.user = S.user(el.getAttribute('data-id')); state.loginUser = null; state.pin = '';
+      S.session.set({ uid: state.user.id }); S.log(state.user.id, 'demo-login'); state.lastActive = Date.now();
+      go('#/home');
+    },
+    tourDone: function () { try { localStorage.setItem('bolregister.tourDone', '1'); } catch (e) { } rerender(); },
+    doPrint: function () { window.print(); },
     startRecord: function (el, e) { e.preventDefault(); state.autoStart = true; var pid = el.getAttribute('data-pid'); go(pid ? '#/record/' + pid : '#/record'); },
     micNav: function (el, e) { e.preventDefault(); state.autoStart = true; go('#/record'); },
     typeMode: function (el, e) { e.preventDefault(); state.autoStart = false; state.typeMode = true; go('#/record'); },
@@ -943,7 +997,7 @@
       S.log(state.user.id, 'export');
     },
     resetRules: function () { var th = {}; for (var k in R.DEFAULT_THRESHOLDS) th[k] = R.DEFAULT_THRESHOLDS[k]; S.setSettings({ thresholds: th }); toast(L('Defaults restored', 'डिफ़ॉल्ट वापस'), 'ok'); rerender(); },
-    resetDemo: function () { if (confirm(L('Reset all demo data? Records you added will be removed.', 'सारा डेमो डेटा रीसेट करें? आपके जोड़े रिकॉर्ड हट जाएंगे।'))) { S.reset(); state.user = S.user(state.user.id); toast(L('Demo data reset', 'डेमो डेटा रीसेट'), 'ok'); go('#/home'); } },
+    resetDemo: function () { if (confirm(L('Reset all demo data? Records you added will be removed.', 'सारा डेमो डेटा रीसेट करें? आपके जोड़े रिकॉर्ड हट जाएंगे।'))) { S.reset(); try { localStorage.removeItem('bolregister.tourDone'); } catch (e) { } state.user = S.user(state.user.id); toast(L('Demo data reset', 'डेमो डेटा रीसेट'), 'ok'); go('#/home'); } },
     logout: function () { logout(); }
   };
 

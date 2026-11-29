@@ -30,6 +30,9 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 | Dashboard & analytics | Registered patients, active pregnancies, newborns, visits (30 d), pending follow-ups, records needing attention, weekly chart, trimester split, per-ASHA table (ANM), CSV export |
 | Patient management | Search (typed or **voice search**), filters, view, edit, add, status (active / delivered / closed) |
 | Hindi + English | Full UI in both languages with a one-tap switch. Voice input language can be set separately |
+| Reach the family | One-tap **WhatsApp reminder** in Hindi to the beneficiary's number |
+| Fits today's system | **Printable monthly register** (paper format, A4, Save-as-PDF) generated from the voice records, so the ASHA can still submit paper while the system shifts to digital |
+| Easy to evaluate | **One-tap demo login** ("Try as ASHA / ANM") and a 60-second guided tour |
 | Fallback | No speech support or no internet? Use the text box plus 5 demo sentences, clearly labelled *demo / text fallback* |
 | Privacy & security | Data stays on device (localStorage), no server, **no API keys**. PIN stored as salted SHA-256, 5 wrong tries = 30 s lock, auto-lock after 5 min, role-based access, masked phone numbers, audit log |
 

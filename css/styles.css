@@ -363,3 +363,27 @@ input[type=range] { accent-color: var(--blue); width: 140px; }
   .app { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* judge quick-try, tour, WhatsApp, print */
+.quick { background:#fff; border:1.5px solid #CFE0F8; border-radius:16px; padding:12px 14px 14px; margin-bottom:18px; box-shadow:var(--sh); }
+.quick p { margin:0; font-size:15px; }
+.quick .btn-row { margin-top:8px; }
+.tour { border:1.5px solid #CFE0F8; background:var(--blue-ll); }
+.tour ol { margin:4px 0 0; padding-left:20px; font-size:14.5px; color:#33507A; }
+.tour li { margin-bottom:6px; }
+.btn.wa { background:#E7F8EE; color:#0F7A3D; border:1.5px solid #BFE9CF; }
+.print-head h2 { margin:0; font-size:20px; }
+.print-head p { margin:2px 0 10px; color:var(--muted); font-size:14px; }
+.print-wrap { overflow-x:auto; background:#fff; border-radius:12px; box-shadow:var(--sh); margin:12px 0; }
+.ptbl { border-collapse:collapse; font-size:12.5px; width:100%; min-width:640px; }
+.ptbl th, .ptbl td { border:1px solid var(--line); padding:6px; text-align:left; vertical-align:top; }
+.ptbl th { background:var(--blue-ll); font-size:11.5px; }
+.ptbl .urgent { color:var(--red); } .ptbl .attention { color:var(--warn); }
+@media print {
+  body { background:#fff; }
+  .topbar, .demo-strip, .bottomnav, .no-print, .toast { display:none !important; }
+  .app { max-width:none; box-shadow:none; padding:0; background:#fff; }
+  .print-wrap { box-shadow:none; overflow:visible; }
+  .ptbl { min-width:0; font-size:11px; }
+  @page { size:A4 landscape; margin:12mm; }
+}
