@@ -36,7 +36,14 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 | Fallback | No speech support or no internet? Use the text box plus 5 demo sentences, clearly labelled *demo / text fallback* |
 | Privacy & security | Data stays on device (localStorage), no server, **no API keys**. PIN stored as salted SHA-256, 5 wrong tries = 30 s lock, auto-lock after 5 min, role-based access, masked phone numbers, audit log |
 
-## Run it (no build, no keys, no dependencies)
+## Run it with one command (Docker)
+```bash
+git clone https://github.com/2311Srajan/bolregister && cd bolregister
+docker compose up --build
+# open http://localhost:8080
+```
+
+## Run it without Docker (no build, no keys, no dependencies)
 ```bash
 git clone https://github.com/2311Srajan/bolregister && cd bolregister
 python3 -m http.server 8000     # or: npx serve .
@@ -53,6 +60,9 @@ Repo → **Settings → Pages → Deploy from branch → `main` / root** → ope
 ```bash
 node tests/parser.test.js   # 16 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules
 ```
+
+## Pitch deck
+[docs/BolRegister_Pitch_Deck.pdf](docs/BolRegister_Pitch_Deck.pdf)
 
 ## Architecture
 ```
