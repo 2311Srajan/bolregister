@@ -1,0 +1,1009 @@
+/*
+ * BolRegister — app shell, screens and the voice flow.
+ * Speak → see what was understood → confirm (read back aloud) → save → dashboard + reminder.
+ */
+(function () {
+  'use strict';
+  var P = window.BolParser, R = window.BolRules, S = window.Store;
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var hasTTS = 'speechSynthesis' in window;
+  var app = document.getElementById('app');
+
+  var state = {
+    user: null, draft: null, listening: false, rec: null, usedVoice: false, autoStart: false,
+    loginUser: null, pin: '', attempts: 0, lockUntil: 0,
+    q: '', filter: 'all', lastSaved: null, timerId: null, lastActive: Date.now()
+  };
+
+  /* ---------------- helpers ---------------- */
+  function settings() { return S.getSettings(); }
+  function lang() { return settings().lang; }
+  function L(en, hi) { return lang() === 'hi' ? hi : en; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function today() { return P.util.iso(new Date()); }
+  function locale() { return lang() === 'hi' ? 'hi-IN' : 'en-IN'; }
+  function fmtDate(s, opts) { if (!s) return '—'; return P.util.parseISO(s).toLocaleDateString(locale(), opts || { day: 'numeric', month: 'short' }); }
+  function relDay(s) {
+    var n = P.util.daysBetween(today(), s);
+    if (n === 0) return L('Today', 'आज');
+    if (n === 1) return L('Tomorrow', 'कल');
+    if (n < 0) return L(-n + (n === -1 ? ' day' : ' days') + ' overdue', -n + ' दिन से बाकी');
+    return L('in ' + n + ' days', n + ' दिन में');
+  }
+  function go(h) { if (location.hash === h) render(); else location.hash = h; }
+  function initials(n) { var p = String(n || '?').trim().split(/\s+/); return (p[0].charAt(0) + (p[1] ? p[1].charAt(0) : '')).toUpperCase(); }
+  function pname(p) { return (lang() === 'hi' && p.nameHi) ? p.nameHi : p.name; }
+  function village(p) { return (lang() === 'hi' && p.villageHi) ? p.villageHi : (p.village || ''); }
+  function uname(u) { return lang() === 'hi' ? u.nameHi : u.name; }
+  function isSup() { return state.user && state.user.role === 'supervisor'; }
+  function label(group, key) { var l = R.LABELS[group][key]; return l ? l[lang() === 'hi' ? 1 : 0] : key; }
+
+  var toastTimer;
+  function toast(msg, kind) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.className = 'toast show ' + (kind || '');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.className = 'toast'; }, 3200);
+  }
+
+  /* ---------------- icons ---------------- */
+  var PATHS = {
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/>',
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M22 21a7 7 0 0 0-4-6.3"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+    chart: '<path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    speaker: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+    baby: '<circle cx="12" cy="9" r="5"/><path d="M10 9h.01M14 9h.01"/><path d="M10.5 11.2a2 2 0 0 0 3 0"/><path d="M7 21a5 5 0 0 1 10 0"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 12 5 5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'
+  };
+  function ic(n, size) { size = size || 22; return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[n] || '') + '</svg>'; }
+
+  /* ---------------- patient helpers ---------------- */
+  function myPatients() { return S.patientsFor(state.user); }
+  function canSee(p) { return isSup() || p.ashaId === state.user.id; }
+  function curMonths(p) {
+    if (p.type !== 'pregnancy' || p.monthsPregnant == null) return null;
+    var v = p.monthsPregnant + P.util.daysBetween(p.monthsAsOf || today(), today()) / 30.4;
+    return Math.min(10, Math.round(v * 10) / 10);
+  }
+  function nbDays(p) { return p.birthDate ? P.util.daysBetween(p.birthDate, today()) : null; }
+  function lastVisit(p) { return p.visits && p.visits.length ? p.visits[p.visits.length - 1] : null; }
+  function attention(p) {
+    if (p.status !== 'active') return null;
+    var v = lastVisit(p); if (!v || !v.flags || !v.flags.length) return null;
+    if (p.reviewedAt && p.reviewedAt >= v.date) return null;
+    return R.level(v.flags);
+  }
+  function dueState(p) {
+    if (!p.nextVisit || p.status !== 'active') return null;
+    var n = P.util.daysBetween(today(), p.nextVisit);
+    return n < 0 ? 'overdue' : n === 0 ? 'today' : n <= 7 ? 'soon' : 'later';
+  }
+  function subline(p) {
+    var parts = [];
+    if (p.status === 'delivered') parts.push(L('Delivered', 'प्रसव हो गया'));
+    else if (p.type === 'pregnancy') { var m = curMonths(p); if (m != null) parts.push(L(Math.floor(m) + ' months pregnant', Math.floor(m) + ' महीने की गर्भवती')); }
+    else { var d = nbDays(p); parts.push(L('Newborn · ' + d + ' days', 'नवजात · ' + d + ' दिन')); }
+    if (village(p)) parts.push(village(p));
+    return parts.join(' · ');
+  }
+  function avatar(p, cls) {
+    return '<div class="avatar ' + (p.type === 'newborn' ? 'nb ' : '') + (cls || '') + '">' + (p.type === 'newborn' ? ic('baby', 20) : esc(initials(pname(p)))) + '</div>';
+  }
+  function dueChip(p) {
+    var d = dueState(p); if (!d) return '';
+    return '<span class="chip due-' + d + '">' + esc(d === 'later' ? fmtDate(p.nextVisit) : relDay(p.nextVisit)) + '</span>';
+  }
+  function pRow(p, extra) {
+    var a = attention(p);
+    return '<a class="prow" href="#/patient/' + p.id + '">' + avatar(p) +
+      '<div class="pinfo"><div class="pname">' + esc(pname(p)) + (a ? ' <span class="dot ' + a + '" title="needs attention"></span>' : '') + '</div>' +
+      '<div class="psub">' + esc(extra || subline(p)) + '</div></div>' + dueChip(p) + '</a>';
+  }
+  function maskPhone(ph) { return ph ? '•••••• ' + String(ph).slice(-4) : '—'; }
+  function reminderBuckets() {
+    var b = { overdue: [], today: [], soon: [], attention: [] };
+    myPatients().forEach(function (p) {
+      var d = dueState(p);
+      if (d === 'overdue') b.overdue.push(p); else if (d === 'today') b.today.push(p); else if (d === 'soon') b.soon.push(p);
+      if (attention(p)) b.attention.push(p);
+    });
+    b.overdue.sort(function (x, y) { return x.nextVisit < y.nextVisit ? -1 : 1; });
+    b.soon.sort(function (x, y) { return x.nextVisit < y.nextVisit ? -1 : 1; });
+    b.attention.sort(function (x, y) { return attention(x) === 'urgent' ? -1 : attention(y) === 'urgent' ? 1 : 0; });
+    return b;
+  }
+  function visitReason(p) {
+    if (p.type === 'newborn') return L('Newborn home visit (HBNC)', 'नवजात गृह-भेंट (HBNC)');
+    var m = curMonths(p);
+    return m >= 8 ? L('ANC check · near delivery', 'ANC जांच · प्रसव नज़दीक') : L('ANC check-up', 'ANC जांच');
+  }
+
+  /* ---------------- shell ---------------- */
+  function shell(o, body) {
+    var b = reminderBuckets(); var badge = b.overdue.length + b.today.length;
+    var head = '<header class="topbar">' +
+      (o.back ? '<button class="icon-btn" data-act="back" aria-label="' + L('Back', 'वापस') + '">' + ic('back') + '</button>'
+              : (o.title ? '' : '<div class="brand-mini"><span class="bm-logo">' + ic('mic', 16) + '</span>BolRegister</div>')) +
+      '<h1 class="top-title">' + esc(o.title || '') + '</h1>' +
+      '<div class="top-actions"><button class="lang-btn" data-act="toggleLang" aria-label="Language">' + (lang() === 'hi' ? 'EN' : 'हि') + '</button>' +
+      '<a class="icon-btn" href="#/settings" aria-label="' + L('Settings', 'सेटिंग्स') + '">' + ic('gear') + '</a></div></header>';
+    var demo = '<div class="demo-strip">' + ic('shield', 13) + ' ' + L('Prototype · demo data · saved only on this device', 'प्रोटोटाइप · डेमो डेटा · सिर्फ़ इसी डिवाइस पर सेव') + '</div>';
+    var nav = o.nav === false ? '' :
+      '<nav class="bottomnav">' +
+      navItem('home', '#/home', ic('home'), L('Home', 'होम'), o.active) +
+      navItem('patients', '#/patients', ic('users'), L('Patients', 'मरीज़'), o.active) +
+      '<a class="nav-mic" href="#/record" data-act="micNav" aria-label="' + L('Record a visit', 'विज़िट रिकॉर्ड करें') + '">' + ic('mic', 28) + '</a>' +
+      navItem('reminders', '#/reminders', ic('bell') + (badge ? '<i class="nbadge">' + badge + '</i>' : ''), L('Reminders', 'रिमाइंडर'), o.active) +
+      navItem('dashboard', '#/dashboard', ic('chart'), L('Dashboard', 'डैशबोर्ड'), o.active) + '</nav>';
+    return head + demo + '<main class="view ' + (o.cls || '') + (o.nav === false ? ' no-nav' : '') + '">' + body + '</main>' + nav;
+  }
+  function navItem(k, href, icon, text, active) {
+    return '<a class="nav-item ' + (active === k ? 'on' : '') + '" href="' + href + '"><span class="ni">' + icon + '</span><span>' + esc(text) + '</span></a>';
+  }
+
+  /* ================= SCREENS ================= */
+  var V = {};
+
+  /* ---------- login ---------- */
+  function lockRemaining() { var r = Math.ceil((state.lockUntil - Date.now()) / 1000); return r > 0 ? r : 0; }
+  V.login = {
+    full: true,
+    render: function () {
+      var h = '<div class="login"><div class="login-top"><button class="lang-btn wide" data-act="toggleLang">' + (lang() === 'hi' ? 'English' : 'हिंदी') + '</button></div>' +
+        '<div class="brand-big"><div class="logo">' + ic('mic', 42) + '</div><h1>BolRegister</h1><p>' + L('Speak the visit. The register fills itself.', 'बोलिए — रजिस्टर अपने आप भरेगा।') + '</p></div>';
+      if (!state.loginUser) {
+        h += '<h2 class="lbl">' + L('Choose your profile', 'अपनी प्रोफ़ाइल चुनें') + '</h2><div class="user-list">' +
+          S.users().map(function (u) {
+            return '<button class="user-card" data-act="pickUser" data-id="' + u.id + '"><span class="avatar ' + (u.role === 'supervisor' ? 'sup' : '') + '">' + esc(initials(u.name)) + '</span>' +
+              '<span class="uc-t"><b>' + esc(uname(u)) + '</b><small>' + esc(lang() === 'hi' ? u.areaHi : u.area) + '</small></span>' + ic('back', 18).replace('class="ic"', 'class="ic flip"') + '</button>';
+          }).join('') + '</div>';
+      } else {
+        var u = S.user(state.loginUser), lock = lockRemaining();
+        h += '<div class="pin-box"><p class="pin-for">' + L('Enter 4-digit PIN for', '4 अंकों का PIN डालें —') + ' <b>' + esc(uname(u)) + '</b></p>' +
+          '<div class="pin-dots" id="pinDots">' + [0, 1, 2, 3].map(function (i) { return '<span class="' + (i < state.pin.length ? 'on' : '') + '"></span>'; }).join('') + '</div>' +
+          '<p class="pin-err" id="pinErr">' + (lock ? L('Too many wrong tries. Wait ' + lock + 's.', 'बहुत गलत प्रयास। ' + lock + ' सेकंड रुकें।') : '') + '</p>' +
+          '<div class="keypad">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'del'].map(function (k) {
+            if (k === 'back') return '<button class="key ghost" data-act="pickUser" data-id="" aria-label="change profile">' + ic('users', 20) + '</button>';
+            return '<button class="key" data-act="pinKey" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>';
+          }).join('') + '</div></div>';
+      }
+      h += '<p class="demo-note">' + ic('lock', 13) + ' ' + L('Demo PINs', 'डेमो PIN') + ': Kamla <b>1234</b> · Radha <b>2345</b> · ANM Meena <b>9999</b></p></div>';
+      return h;
+    }
+  };
+
+  /* ---------- home ---------- */
+  V.home = {
+    render: function () {
+      var b = reminderBuckets(), u = state.user;
+      var hr = new Date().getHours();
+      var greet = hr < 12 ? L('Good morning', 'सुप्रभात') : hr < 17 ? L('Good afternoon', 'नमस्ते') : L('Good evening', 'शुभ संध्या');
+      var h = '<section class="hello"><p>' + greet + ',</p><h2>' + esc(uname(u)) + '</h2><small>' + esc(lang() === 'hi' ? u.areaHi : u.area) + '</small></section>' +
+        '<section class="mic-hero-wrap"><button class="mic-hero" data-act="startRecord" aria-label="' + L('Tap and speak', 'टैप करके बोलें') + '"><span class="pulse"></span>' + ic('mic', 54) + '</button>' +
+        '<p class="mic-caption">' + L('Tap & speak the visit update', 'टैप करें और विज़िट की जानकारी बोलें') + '</p>' +
+        '<a class="link small" href="#/record" data-act="typeMode">' + ic('keyboard', 16) + ' ' + L('or type instead', 'या टाइप करें') + '</a></section>' +
+        '<section class="stat-row">' +
+        statCard('#/reminders', b.today.length, L('Due today', 'आज की विज़िट'), 'blue', 'calendar') +
+        statCard('#/reminders', b.overdue.length, L('Overdue', 'बाकी विज़िट'), 'amber', 'clock') +
+        statCard('#/patients?f=attention', b.attention.length, L('Need attention', 'ध्यान दें'), 'red', 'alert') + '</section>';
+      var list = b.overdue.concat(b.today).slice(0, 5);
+      h += '<section class="card"><div class="card-h"><h3>' + L('Visits to do', 'करने वाली विज़िट') + '</h3><a href="#/reminders" class="link small">' + L('All', 'सभी') + '</a></div>' +
+        (list.length ? list.map(function (p) { return pRow(p, visitReason(p) + ' · ' + village(p)); }).join('') : '<p class="empty">' + L('All caught up for today 🎉', 'आज की सारी विज़िट पूरी 🎉') + '</p>') + '</section>' +
+        '<section class="tip"><b>' + L('Try saying', 'ऐसे बोलें') + ':</b> ' + esc(L('“Sunita, 7 months pregnant, BP 130/90, gave iron tablets, next visit in two weeks.”', '“सुनीता, सात महीने की गर्भवती, बीपी 130 बटा 90, आयरन की गोलियां दीं, अगली विज़िट दो हफ्ते बाद।”')) + '</section>';
+      return shell({ active: 'home' }, h);
+    }
+  };
+  function statCard(href, n, text, color, icon) {
+    return '<a class="stat ' + color + '" href="' + href + '"><span class="st-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></a>';
+  }
+
+  /* ---------- record ---------- */
+  var SAMPLES = [
+    'Sunita, 7 months pregnant, BP 130/90, gave iron tablets, next visit in two weeks.',
+    'सुनीता, सात महीने की गर्भवती, बीपी 130 बटा 90, आयरन की गोलियां दीं, अगली विज़िट दो हफ्ते बाद।',
+    'Rekha 8 mahine pregnant hai, BP 150 by 100, sar dard aur sujan hai, PHC refer kiya, agli visit 3 din baad',
+    'Meera ka baby 12 din ka hai, weight 2.4 kg, doodh pee raha hai, BCG tika laga, next visit in 1 week',
+    'Priya Sahu, new registration, 22 saal, 3 mahine pregnant, Hb 9.5, iron aur calcium di, agli visit 1 mahine baad'
+  ];
+  V.record = {
+    render: function (args) {
+      var pre = args[0] ? S.patient(args[0]) : null;
+      var vl = settings().voiceLang;
+      var h = '<div class="record">' +
+        (pre ? '<div class="for-patient">' + avatar(pre, 'sm') + '<span>' + L('Recording visit for', 'विज़िट रिकॉर्ड —') + ' <b>' + esc(pname(pre)) + '</b></span></div>' : '') +
+        '<div class="seg small" role="group" aria-label="voice language"><button class="' + (vl === 'hi' ? 'on' : '') + '" data-act="voiceLang" data-v="hi">हिंदी</button><button class="' + (vl === 'en' ? 'on' : '') + '" data-act="voiceLang" data-v="en">English</button></div>' +
+        (!SR ? '<div class="banner warn">' + ic('alert', 16) + ' ' + L('Live speech recognition is not available in this browser. Demo mode: type or pick a sample sentence below. (Use Chrome for voice.)', 'इस ब्राउज़र में आवाज़ पहचान उपलब्ध नहीं। डेमो मोड: नीचे टाइप करें या उदाहरण चुनें। (आवाज़ के लिए Chrome इस्तेमाल करें)') + '</div>' : '') +
+        '<div class="mic-wrap" id="micWrap"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>' +
+        '<button class="mic-big" data-act="toggleListen" id="micBtn" aria-label="' + L('Start or stop recording', 'रिकॉर्डिंग शुरू / बंद') + '">' + ic('mic', 52) + '</button></div>' +
+        '<div class="rec-status" id="recStatus">' + (SR ? L('Tap the mic and speak', 'माइक दबाएं और बोलें') : L('Type the visit update below', 'नीचे विज़िट की जानकारी लिखें')) + '</div>' +
+        '<div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+        '<div class="rec-timer" id="recTimer">00:00</div>' +
+        '<label class="ta-label" for="transcript">' + L('What we heard (you can edit)', 'जो सुना गया (बदल सकते हैं)') + '</label>' +
+        '<textarea id="transcript" rows="4" placeholder="' + esc(L('e.g. Sunita, 7 months pregnant, BP 130/90, gave iron tablets, next visit in two weeks', 'जैसे: सुनीता, सात महीने की गर्भवती, बीपी 130 बटा 90, आयरन दी, अगली विज़िट दो हफ्ते बाद')) + '"></textarea>' +
+        '<button class="btn primary block" data-act="process" data-pid="' + (pre ? pre.id : '') + '">' + L('Extract details', 'जानकारी निकालें') + ' →</button>' +
+        '<details class="samples"><summary>' + ic('keyboard', 16) + ' ' + L('Demo sentences (text fallback)', 'डेमो वाक्य (टेक्स्ट विकल्प)') + '</summary>' +
+        SAMPLES.map(function (s, i) { return '<button class="sample" data-act="sample" data-i="' + i + '">' + esc(s) + '</button>'; }).join('') + '</details>' +
+        '<div class="processing" id="processing" hidden><div class="proc-card"><div class="spinner"></div><h3>' + L('Understanding the update…', 'जानकारी समझ रहे हैं…') + '</h3><ul id="procSteps">' +
+        [L('Transcript received', 'बोली गई बात मिली'), L('Finding the patient', 'मरीज़ ढूंढ रहे हैं'), L('Reading BP, Hb, weight, dates', 'बीपी, Hb, वजन, तारीख पढ़ रहे हैं'), L('Checking risk rules', 'जोखिम नियम जांच रहे हैं')]
+          .map(function (s) { return '<li>' + ic('check', 14) + ' ' + esc(s) + '</li>'; }).join('') + '</ul></div></div>' +
+        '</div>';
+      return shell({ title: L('Record visit', 'विज़िट रिकॉर्ड करें'), back: true, nav: false, cls: 'rec-view' }, h);
+    },
+    mount: function () {
+      state.usedVoice = false;
+      if (state.autoStart && SR) { state.autoStart = false; setTimeout(startListening, 250); }
+      else if (state.typeMode || !SR) { state.typeMode = false; var ta = document.getElementById('transcript'); if (ta && !SR) ta.focus(); }
+      state.autoStart = false;
+    },
+    unmount: function () { stopListening(true); }
+  };
+
+  function setRecUI(mode, msg) {
+    var w = document.getElementById('micWrap'), st = document.getElementById('recStatus'), wave = document.getElementById('wave');
+    if (!w) return;
+    w.className = 'mic-wrap ' + mode; if (wave) wave.className = 'wave ' + mode;
+    var btn = document.getElementById('micBtn'); if (btn) btn.innerHTML = ic(mode === 'listening' ? 'stop' : 'mic', 52);
+    if (st) st.textContent = msg || '';
+  }
+  function startTimer() {
+    var t0 = Date.now(), el = document.getElementById('recTimer');
+    clearInterval(state.timerId);
+    state.timerId = setInterval(function () {
+      var s = Math.floor((Date.now() - t0) / 1000);
+      if (el) el.textContent = ('0' + Math.floor(s / 60)).slice(-2) + ':' + ('0' + s % 60).slice(-2);
+      if (s >= 90) stopListening();
+    }, 250);
+  }
+  function startListening() {
+    if (!SR) { toast(L('Voice not supported here — please type.', 'यहां आवाज़ उपलब्ध नहीं — कृपया टाइप करें।'), 'warn'); return; }
+    if (hasTTS) speechSynthesis.cancel();
+    var ta = document.getElementById('transcript'); if (!ta) return;
+    var r = new SR();
+    r.lang = settings().voiceLang === 'hi' ? 'hi-IN' : 'en-IN';
+    r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    var base = ta.value.trim() ? ta.value.trim() + ' ' : '', finalText = '', gotAny = false;
+    r.onstart = function () { setRecUI('listening', L('Listening… speak naturally', 'सुन रहे हैं… आराम से बोलें')); startTimer(); };
+    r.onspeechstart = function () { setRecUI('listening speaking', L('Listening…', 'सुन रहे हैं…')); };
+    r.onresult = function (e) {
+      var interim = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += t + ' '; else interim += t;
+      }
+      gotAny = true; state.usedVoice = true;
+      ta.value = (base + finalText + interim).replace(/\s+/g, ' ').trim();
+    };
+    r.onerror = function (e) {
+      var msg = {
+        'not-allowed': L('Microphone permission denied. Allow mic access or type below.', 'माइक की अनुमति नहीं मिली। अनुमति दें या नीचे टाइप करें।'),
+        'service-not-allowed': L('Microphone permission denied. Allow mic access or type below.', 'माइक की अनुमति नहीं मिली। अनुमति दें या नीचे टाइप करें।'),
+        'no-speech': L('Didn\'t hear anything. Tap the mic and try again.', 'कुछ सुनाई नहीं दिया। दोबारा माइक दबाकर बोलें।'),
+        'network': L('Speech service needs internet. Use the text box below (demo mode).', 'आवाज़ सेवा के लिए इंटरनेट चाहिए। नीचे टाइप करें (डेमो मोड)।'),
+        'audio-capture': L('No microphone found. Please type below.', 'माइक नहीं मिला। नीचे टाइप करें।')
+      }[e.error];
+      if (msg) toast(msg, 'warn');
+    };
+    r.onend = function () {
+      var wasListening = state.listening;
+      state.listening = false; state.rec = null; clearInterval(state.timerId);
+      setRecUI('idle', ta.value.trim() ? L('Got it! Review below or tap the mic to add more', 'मिल गया! नीचे देखें या और जोड़ने के लिए माइक दबाएं') : L('Tap the mic and speak', 'माइक दबाएं और बोलें'));
+      if (wasListening && gotAny && ta.value.trim()) processTranscript(document.querySelector('[data-act="process"]').getAttribute('data-pid'));
+    };
+    state.rec = r; state.listening = true;
+    try { r.start(); } catch (e) { state.listening = false; toast(L('Could not start the microphone.', 'माइक शुरू नहीं हुआ।'), 'warn'); }
+  }
+  function stopListening(silent) {
+    clearInterval(state.timerId);
+    if (state.rec) {
+      if (silent) { state.listening = false; try { state.rec.abort(); } catch (e) { } }
+      else { try { state.rec.stop(); } catch (e) { } setRecUI('processing', L('Processing…', 'प्रोसेस हो रहा है…')); }
+    }
+  }
+
+  function processTranscript(pid) {
+    var ta = document.getElementById('transcript');
+    var text = (ta && ta.value || '').trim();
+    if (!text) { toast(L('Please speak or type the visit update first.', 'पहले विज़िट की जानकारी बोलें या लिखें।'), 'warn'); return; }
+    var r = P.parse(text, { patients: myPatients(), today: today(), patientId: pid || null });
+    state.draft = draftFromParse(r);
+    state.draft.source = state.usedVoice ? 'voice' : 'text';
+    var ov = document.getElementById('processing');
+    if (!ov) { go('#/review'); return; }
+    ov.hidden = false;
+    var lis = ov.querySelectorAll('li');
+    [0, 1, 2, 3].forEach(function (i) { setTimeout(function () { if (lis[i]) lis[i].classList.add('done'); }, 220 + i * 230); });
+    setTimeout(function () { go('#/review'); }, 1250);
+  }
+
+  /* ---------- draft / review ---------- */
+  function suggestGap(d) {
+    if (d.type === 'newborn') {
+      var days = d.nbDays || 0, sched = [3, 7, 14, 21, 28, 42];
+      for (var i = 0; i < sched.length; i++) if (sched[i] > days) return sched[i] - days;
+      return 30;
+    }
+    var m = d.months || 0; return m >= 8 ? 7 : m >= 7 ? 14 : 30;
+  }
+  function draftFromParse(r) {
+    var d = {
+      patientId: r.patientId, isNew: r.isNewPatient, name: r.name, motherName: r.motherName || '', village: '', type: r.type,
+      months: r.monthsPregnant, sys: r.bp ? r.bp.sys : null, dia: r.bp ? r.bp.dia : null, hb: r.hb, weight: r.weight, temp: r.temp,
+      age: r.age, nbDays: r.newbornAgeDays, actions: r.actions.slice(), symptoms: r.symptoms.slice(), nextVisit: r.nextVisitDate,
+      transcript: r.transcript, uncertain: {}, confirmed: {}, notes: {}
+    };
+    for (var k in r.uncertain) d.uncertain[k] = r.uncertain[k];
+    if (!r.patientId && r.missing.indexOf('name') >= 0) { d.isNew = true; d.uncertain.name = 'name_missing'; }
+    var p = d.patientId ? S.patient(d.patientId) : null;
+    if (p && d.type === 'pregnancy' && d.months == null) { var cm = curMonths(p); if (cm) { d.months = Math.floor(cm); d.notes.months = 'record'; } }
+    if (p && d.type === 'newborn' && d.nbDays == null) { d.nbDays = nbDays(p); d.notes.nbDays = 'record'; }
+    if (!d.nextVisit) { d.nextVisit = P.util.addDays(today(), suggestGap(d)); d.uncertain.nextVisit = 'suggested'; }
+    return d;
+  }
+  function pendingCount(d) { var n = 0; for (var k in d.uncertain) if (!d.confirmed[k]) n++; return n; }
+  function toRec(d) {
+    var p = d.patientId ? S.patient(d.patientId) : null;
+    return { type: d.type, bp: d.sys && d.dia ? { sys: d.sys, dia: d.dia } : null, hb: d.hb, weight: d.weight, temp: d.temp, age: d.age || (p && p.age) || null, symptoms: d.symptoms };
+  }
+  function evalDraft(d) { return R.evaluate(toRec(d), { thresholds: settings().thresholds }); }
+  function reason(k) {
+    var m = {
+      name_new: L('New name — not in your register. Check the spelling.', 'नया नाम — रजिस्टर में नहीं है। स्पेलिंग जांचें।'),
+      name_missing: L('No name heard. Type the name or pick a patient.', 'नाम सुनाई नहीं दिया। नाम लिखें या मरीज़ चुनें।'),
+      name_fuzzy: L('Closest match to the name heard. Is this the right person?', 'सुने गए नाम से मिलता-जुलता। क्या यही मरीज़ है?'),
+      name_ambiguous: L('More than one patient has this name. Pick the right one.', 'इस नाम के एक से ज़्यादा मरीज़। सही चुनें।'),
+      months_no_kw: L('Heard a month count — confirm it is months of pregnancy.', 'महीने सुने — पुष्टि करें कि यह गर्भ के महीने हैं।'),
+      months_range: L('Unusual value — please check.', 'असामान्य संख्या — जांचें।'),
+      bp_no_kw: L('Numbers looked like BP but “BP” was not said.', 'संख्या बीपी जैसी लगी, पर “बीपी” नहीं बोला गया।'),
+      bp_range: L('Unusual BP reading — please re-check.', 'असामान्य बीपी — दोबारा जांचें।'),
+      hb_range: L('Unusual Hb value — please check.', 'असामान्य Hb — जांचें।'),
+      weight_unit: L('Weight unit unclear — converted to kg, please check.', 'वजन की इकाई साफ़ नहीं — किलो में बदला, जांचें।'),
+      weight_range: L('Unusual weight — please check.', 'असामान्य वजन — जांचें।'),
+      temp_f: L('Converted from °F to °C — please check.', '°F से °C में बदला — जांचें।'),
+      suggested: L('Not spoken — suggested from the visit schedule.', 'बोला नहीं गया — विज़िट शेड्यूल से सुझाया गया।')
+    };
+    return m[k] || L('Please confirm', 'पुष्टि करें');
+  }
+  function numInput(name, val, min, max, step) {
+    return '<input type="number" inputmode="decimal" name="' + name + '" value="' + (val == null ? '' : esc(val)) + '" min="' + min + '" max="' + max + '" step="' + step + '" placeholder="—">';
+  }
+  function uncBlock(d, key) {
+    if (!d.uncertain[key] || d.confirmed[key]) return '';
+    return '<div class="unc"><span>' + ic('alert', 14) + ' ' + esc(reason(d.uncertain[key])) + '</span><button type="button" class="ok-btn" data-act="confirmField" data-f="' + key + '">' + ic('check', 14) + ' ' + L('Correct', 'सही है') + '</button></div>';
+  }
+  function field(key, lbl, input, note) {
+    var d = state.draft, u = d.uncertain[key] && !d.confirmed[key];
+    return '<div class="field ' + (u ? 'uncertain' : '') + '" data-field="' + key + '"><label>' + esc(lbl) + '</label>' + input +
+      (note ? '<small class="note">' + esc(note) + '</small>' : '') + uncBlock(d, key) + '</div>';
+  }
+  function chipGroup(group, title, keys, selected) {
+    return '<div class="chip-group"><h4>' + esc(title) + '</h4><div class="chips">' + keys.map(function (k) {
+      return '<button type="button" class="tchip ' + (selected.indexOf(k) >= 0 ? 'on ' : '') + (group === 'symptoms' ? 'sym' : '') + '" data-act="toggleChip" data-g="' + group + '" data-k="' + k + '">' + esc(label(group, k)) + '</button>';
+    }).join('') + '</div></div>';
+  }
+  function actionKeys(t) { return t === 'newborn' ? ['breastfeeding', 'vaccine', 'counselling', 'ors', 'referral'] : ['ifa', 'calcium', 'td', 'counselling', 'referral']; }
+  function symptomKeys(t) { return t === 'newborn' ? ['not_feeding', 'fever', 'jaundice', 'cold_baby', 'breathless', 'convulsions', 'vomiting'] : ['bleeding', 'headache', 'swelling', 'blurred_vision', 'reduced_movement', 'fever', 'convulsions', 'breathless', 'abdominal_pain', 'vomiting']; }
+  function flagsHtml(flags, preview) {
+    if (!flags || !flags.length) return preview ? '<div class="flag ok">' + ic('check', 16) + ' ' + L('No risk rule triggered', 'कोई जोखिम नियम लागू नहीं हुआ') + '</div>' : '';
+    return '<div class="flags"><div class="flags-h">' + ic('alert', 16) + ' ' + L('Flagged for follow-up', 'फॉलो-अप के लिए चिह्नित') + '</div>' +
+      flags.map(function (f) { return '<div class="flag ' + f.level + '"><b>' + (f.level === 'urgent' ? L('URGENT', 'तुरंत') : L('ATTENTION', 'ध्यान दें')) + '</b><span>' + esc(lang() === 'hi' ? f.hi : f.en) + '</span></div>'; }).join('') +
+      '<p class="disclaimer">' + esc(lang() === 'hi' ? R.DISCLAIMER.hi : R.DISCLAIMER.en) + '</p></div>';
+  }
+  function saveLabel(n) { return n ? ic('lock', 18) + '<span>' + L('Confirm ' + n + ' yellow field' + (n > 1 ? 's' : ''), n + ' पीले बॉक्स की पुष्टि करें') + '</span>' : ic('check', 18) + '<span>' + L('Confirm & Save', 'पुष्टि करें और सेव करें') + '</span>'; }
+
+  function patientBox(d) {
+    var p = d.patientId ? S.patient(d.patientId) : null;
+    var opts = myPatients().filter(function (x) { return x.status === 'active'; }).map(function (x) {
+      return '<option value="' + x.id + '"' + (p && x.id === p.id ? ' selected' : '') + '>' + esc(pname(x)) + ' — ' + esc(subline(x)) + '</option>';
+    }).join('');
+    var inner;
+    if (p) {
+      inner = '<div class="pb-main">' + avatar(p) + '<div class="pb-t"><b>' + esc(pname(p)) + '</b><small>' + esc(subline(p)) + '</small></div><span class="tag ok">' + L('In register', 'रजिस्टर में') + '</span></div>' +
+        '<select name="patientId" class="pb-select" aria-label="change patient">' + opts + '<option value="__new">+ ' + L('Register as new patient', 'नए मरीज़ के रूप में दर्ज करें') + '</option></select>';
+    } else {
+      inner = '<div class="pb-main"><div class="avatar new">' + ic('plus', 20) + '</div><div class="pb-t"><b>' + L('New patient', 'नया मरीज़') + '</b><small>' + L('Will be added to your register', 'आपके रजिस्टर में जोड़ा जाएगा') + '</small></div><span class="tag new">' + L('New', 'नया') + '</span></div>' +
+        '<input name="name" value="' + esc(d.name) + '" placeholder="' + esc(L('Patient name', 'मरीज़ का नाम')) + '" autocomplete="off">' +
+        '<input name="village" value="' + esc(d.village) + '" placeholder="' + esc(L('Village (optional)', 'गांव (वैकल्पिक)')) + '" autocomplete="off">' +
+        '<select name="patientId" class="pb-select"><option value="">' + L('…or link to an existing patient', '…या मौजूदा मरीज़ चुनें') + '</option>' + opts + '</select>';
+    }
+    var u = d.uncertain.name && !d.confirmed.name;
+    return '<div class="field pbox ' + (u ? 'uncertain' : '') + '" data-field="name"><label>' + L('Patient', 'मरीज़') + '</label>' + inner + uncBlock(d, 'name') + '</div>';
+  }
+
+  V.review = {
+    render: function () {
+      var d = state.draft;
+      if (!d) { setTimeout(function () { go('#/record'); }); return shell({ back: true, nav: false }, ''); }
+      var n = pendingCount(d);
+      var h = '<div class="review-head"><h2>' + L('Check & confirm', 'जांचें और पुष्टि करें') + '</h2><p>' + L('Listen to the read-back and fix anything wrong. Yellow fields need your OK before saving.', 'सुनकर जांचें, गलत हो तो बदलें। पीले बॉक्स की पुष्टि के बिना सेव नहीं होगा।') + '</p></div>' +
+        '<blockquote class="heard">' + ic(d.source === 'voice' ? 'mic' : 'keyboard', 16) + '<span>“' + esc(d.transcript) + '”</span></blockquote>' +
+        patientBox(d) +
+        '<div class="seg"><button class="' + (d.type === 'pregnancy' ? 'on' : '') + '" data-act="setType" data-v="pregnancy">' + ic('heart', 16) + ' ' + L('Pregnancy', 'गर्भावस्था') + '</button><button class="' + (d.type === 'newborn' ? 'on' : '') + '" data-act="setType" data-v="newborn">' + ic('baby', 16) + ' ' + L('Newborn', 'नवजात') + '</button></div>' +
+        '<div class="fields">';
+      if (d.type === 'pregnancy') {
+        h += field('months', L('Months pregnant', 'गर्भ के महीने'), numInput('months', d.months, 1, 10, 0.5), d.notes.months ? L('Not spoken — from previous record', 'बोला नहीं — पिछले रिकॉर्ड से') : '') +
+          field('bp', L('Blood pressure (mmHg)', 'बीपी (mmHg)'), '<div class="bp-in">' + numInput('sys', d.sys, 60, 260, 1) + '<span>/</span>' + numInput('dia', d.dia, 30, 180, 1) + '</div>') +
+          field('hb', L('Haemoglobin (g/dL)', 'हीमोग्लोबिन (g/dL)'), numInput('hb', d.hb, 3, 20, 0.1)) +
+          field('weight', L('Weight (kg)', 'वजन (किलो)'), numInput('weight', d.weight, 20, 150, 0.1)) +
+          (d.isNew || d.age ? field('age', L('Age (years)', 'उम्र (साल)'), numInput('age', d.age, 12, 55, 1)) : '');
+      } else {
+        h += field('nbDays', L('Baby age (days)', 'शिशु की उम्र (दिन)'), numInput('nbDays', d.nbDays, 0, 365, 1), d.notes.nbDays ? L('Calculated from birth date', 'जन्म तिथि से गणना') : '') +
+          field('weight', L('Weight (kg)', 'वजन (किलो)'), numInput('weight', d.weight, 0.5, 8, 0.01)) +
+          field('temp', L('Temperature (°C)', 'तापमान (°C)'), numInput('temp', d.temp, 30, 43, 0.1));
+      }
+      h += field('nextVisit', L('Next visit / follow-up', 'अगली विज़िट / फॉलो-अप'), '<input type="date" name="nextVisit" value="' + esc(d.nextVisit || '') + '" min="' + today() + '">',
+        d.nextVisit ? fmtDate(d.nextVisit, { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + relDay(d.nextVisit) : '') + '</div>' +
+        chipGroup('actions', L('Action taken', 'क्या दिया / किया'), actionKeys(d.type), d.actions) +
+        chipGroup('symptoms', L('Danger signs / symptoms', 'खतरे के संकेत / लक्षण'), symptomKeys(d.type), d.symptoms) +
+        '<div id="flagBox">' + flagsHtml(evalDraft(d), true) + '</div>' +
+        '<button class="voice-confirm" data-act="voiceConfirm">' + ic('mic', 16) + ' ' + L('Confirm by voice: say “Yes, save”', 'आवाज़ से पुष्टि: “हाँ, सेव करो” बोलें') + '</button>' +
+        '<div class="review-bar"><button class="btn ghost sq" data-act="readBack" aria-label="read aloud">' + ic('speaker') + '<span>' + L('Listen', 'सुनें') + '</span></button>' +
+        '<button class="btn ghost sq" data-act="reRecord" aria-label="re-record">' + ic('mic') + '<span>' + L('Re-speak', 'फिर बोलें') + '</span></button>' +
+        '<button class="btn primary grow" id="saveBtn" data-act="save"' + (n ? ' disabled' : '') + '>' + saveLabel(n) + '</button></div>';
+      return shell({ title: L('Review', 'समीक्षा'), back: true, nav: false, cls: 'review' }, h);
+    },
+    mount: function () {
+      var root = app.querySelector('main');
+      root.addEventListener('input', onReviewInput);
+      root.addEventListener('change', onReviewChange);
+      if (settings().autoRead && !state.draft.readOnce) { state.draft.readOnce = true; setTimeout(readBack, 450); }
+    },
+    unmount: function () { if (hasTTS) speechSynthesis.cancel(); }
+  };
+
+  function markConfirmed(key) {
+    var d = state.draft; d.confirmed[key] = true;
+    var w = app.querySelector('.field[data-field="' + key + '"]');
+    if (w) { w.classList.remove('uncertain'); var u = w.querySelector('.unc'); if (u) u.remove(); }
+    refreshReview();
+  }
+  function refreshReview() {
+    var d = state.draft, fb = document.getElementById('flagBox'), b = document.getElementById('saveBtn');
+    if (fb) fb.innerHTML = flagsHtml(evalDraft(d), true);
+    if (b) { var n = pendingCount(d); b.disabled = !!n; b.innerHTML = saveLabel(n); }
+  }
+  function onReviewInput(e) {
+    var t = e.target, d = state.draft; if (!t.name || !d) return;
+    var nums = { months: 1, sys: 1, dia: 1, hb: 1, weight: 1, temp: 1, age: 1, nbDays: 1 };
+    if (nums[t.name]) d[t.name] = t.value === '' ? null : parseFloat(t.value);
+    else if (t.name === 'nextVisit') d.nextVisit = t.value;
+    else if (t.name === 'name') d.name = t.value;
+    else if (t.name === 'village') d.village = t.value;
+    else return;
+    var key = (t.name === 'sys' || t.name === 'dia') ? 'bp' : t.name;
+    if (d.uncertain[key] && !d.confirmed[key]) markConfirmed(key); else refreshReview();
+  }
+  function onReviewChange(e) {
+    var t = e.target, d = state.draft; if (t.name !== 'patientId' || !d) return;
+    if (t.value === '__new') { d.patientId = null; d.isNew = true; d.name = ''; d.uncertain.name = 'name_new'; delete d.confirmed.name; }
+    else if (t.value) { var p = S.patient(t.value); d.patientId = p.id; d.isNew = false; d.name = p.name; d.type = p.type; d.confirmed.name = true; d.uncertain.name = d.uncertain.name || 'name_fuzzy'; }
+    else return;
+    rerender();
+  }
+  function rerender() { var y = window.scrollY; var m = app.querySelector('main'); var my = m ? m.scrollTop : 0; render(); window.scrollTo(0, y); var m2 = app.querySelector('main'); if (m2) m2.scrollTop = my; }
+
+  function buildReadback(d) {
+    var hi = lang() === 'hi', parts = [];
+    var p = d.patientId ? S.patient(d.patientId) : null;
+    parts.push(p ? pname(p) : (d.name || (hi ? 'नया मरीज़' : 'New patient')));
+    if (d.type === 'pregnancy') { if (d.months) parts.push(hi ? d.months + ' महीने की गर्भवती' : d.months + ' months pregnant'); }
+    else if (d.nbDays != null) parts.push(hi ? 'नवजात शिशु, ' + d.nbDays + ' दिन का' : 'newborn, ' + d.nbDays + ' days old');
+    if (d.sys && d.dia) parts.push(hi ? 'बीपी ' + d.sys + ' बटा ' + d.dia : 'BP ' + d.sys + ' over ' + d.dia);
+    if (d.hb) parts.push(hi ? 'हीमोग्लोबिन ' + d.hb : 'haemoglobin ' + d.hb);
+    if (d.weight) parts.push(hi ? 'वजन ' + d.weight + ' किलो' : 'weight ' + d.weight + ' kilos');
+    if (d.temp) parts.push(hi ? 'तापमान ' + d.temp + ' डिग्री' : 'temperature ' + d.temp + ' degrees');
+    if (d.actions.length) parts.push(hi ? d.actions.map(function (k) { return label('actions', k); }).join(' और ') + ' — दिया गया' : 'given: ' + d.actions.map(function (k) { return label('actions', k); }).join(', '));
+    if (d.symptoms.length) parts.push((hi ? 'लक्षण: ' : 'symptoms: ') + d.symptoms.map(function (k) { return label('symptoms', k); }).join(', '));
+    if (d.nextVisit) parts.push((hi ? 'अगली विज़िट ' : 'next visit on ') + fmtDate(d.nextVisit, { weekday: 'long', day: 'numeric', month: 'long' }));
+    var f = evalDraft(d);
+    if (f.length) parts.push(hi ? 'ध्यान दें, ' + f.length + ' चेतावनी है। ANM से जांच करवाएं' : 'Attention: ' + f.length + ' alert. Please get an ANM review');
+    var n = pendingCount(d);
+    if (n) parts.push(hi ? n + ' पीले बॉक्स की पुष्टि करें' : 'please confirm ' + n + ' highlighted field' + (n > 1 ? 's' : ''));
+    parts.push(hi ? 'क्या यह सही है?' : 'Is this correct?');
+    return parts.join(hi ? '। ' : '. ');
+  }
+  function pickVoice(lc) {
+    var vs = speechSynthesis.getVoices(), i;
+    for (i = 0; i < vs.length; i++) if (vs[i].lang === lc) return vs[i];
+    for (i = 0; i < vs.length; i++) if (vs[i].lang && vs[i].lang.slice(0, 2) === lc.slice(0, 2)) return vs[i];
+    return null;
+  }
+  function speak(text, onend) {
+    if (!hasTTS) { toast(L('Read-aloud is not supported in this browser.', 'इस ब्राउज़र में पढ़कर सुनाना उपलब्ध नहीं।'), 'warn'); return; }
+    speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text), lc = locale();
+    u.lang = lc; u.rate = +settings().rate || 0.95;
+    var v = pickVoice(lc); if (v) u.voice = v;
+    if (onend) u.onend = onend;
+    var b = app.querySelector('[data-act="readBack"]');
+    if (b) { b.classList.add('speaking'); u.onend = function () { b.classList.remove('speaking'); if (onend) onend(); }; }
+    speechSynthesis.speak(u);
+  }
+  function readBack() { if (state.draft) speak(buildReadback(state.draft)); }
+
+  function listenOnce(cb, prompt) {
+    if (!SR) { toast(L('Voice not supported in this browser — use the buttons.', 'इस ब्राउज़र में आवाज़ उपलब्ध नहीं — बटन इस्तेमाल करें।'), 'warn'); return; }
+    if (hasTTS) speechSynthesis.cancel();
+    var r = new SR(); r.lang = settings().voiceLang === 'hi' ? 'hi-IN' : 'en-IN'; r.interimResults = false; r.maxAlternatives = 3;
+    r.onresult = function (e) { var a = []; for (var i = 0; i < e.results[0].length; i++) a.push(e.results[0][i].transcript.toLowerCase()); cb(a); };
+    r.onerror = function () { toast(L('Didn\'t catch that.', 'समझ नहीं आया।'), 'warn'); };
+    try { r.start(); toast(prompt || L('Listening…', 'सुन रहे हैं…')); } catch (e) { }
+  }
+
+  function saveDraft() {
+    var d = state.draft; if (!d) return;
+    if (pendingCount(d)) { toast(L('Please confirm the yellow fields first.', 'पहले पीले बॉक्स की पुष्टि करें।'), 'warn'); return; }
+    if (!d.patientId && !(d.name || '').trim()) { toast(L('Please enter the patient name.', 'मरीज़ का नाम लिखें।'), 'warn'); return; }
+    var p, t = today();
+    if (d.patientId) p = S.patient(d.patientId);
+    else {
+      var nm = d.name.trim(), deva = /[ऀ-ॿ]/.test(nm);
+      p = { id: S.newId('p'), name: nm, nameHi: deva ? nm : '', age: d.age || null, village: d.village || '', villageHi: '', husband: '', phone: '',
+        ashaId: state.user.id, type: d.type, status: 'active', createdAt: t, visits: [] };
+      if (d.type === 'newborn') { p.motherName = d.motherName || ''; }
+    }
+    if (d.type === 'pregnancy' && d.months) { p.monthsPregnant = d.months; p.monthsAsOf = t; }
+    if (d.type === 'newborn' && d.nbDays != null) p.birthDate = P.util.addDays(t, -d.nbDays);
+    if (d.age) p.age = d.age;
+    p.type = d.type;
+    var rec = toRec(d), flags = R.evaluate(rec, { thresholds: settings().thresholds });
+    var v = {
+      id: S.newId('v'), date: t, by: state.user.id, months: d.type === 'pregnancy' ? d.months : null, nbDays: d.type === 'newborn' ? d.nbDays : null,
+      bp: rec.bp, hb: d.hb, weight: d.weight, temp: d.temp, actions: d.actions.slice(), symptoms: d.symptoms.slice(), nextVisit: d.nextVisit,
+      transcript: d.transcript, flags: flags, source: d.source || 'voice', confirmedBy: state.user.id
+    };
+    p.visits = (p.visits || []).concat(v);
+    p.nextVisit = d.nextVisit;
+    S.savePatient(p);
+    S.log(state.user.id, d.isNew ? 'register+visit' : 'visit', p.id);
+    state.lastSaved = { pid: p.id, vid: v.id };
+    state.draft = null;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('BolRegister', { body: L('Reminder set: ', 'रिमाइंडर सेट: ') + pname(p) + ' · ' + fmtDate(v.nextVisit, { day: 'numeric', month: 'long' }), icon: 'icons/icon.svg' }); } catch (e) { }
+    }
+    go('#/saved');
+  }
+
+  /* ---------- saved ---------- */
+  function visitDetails(v) {
+    var rows = [];
+    if (v.months) rows.push([L('Months', 'महीने'), v.months]);
+    if (v.nbDays != null) rows.push([L('Baby age', 'शिशु की उम्र'), v.nbDays + L(' days', ' दिन')]);
+    if (v.bp) rows.push([L('BP', 'बीपी'), v.bp.sys + '/' + v.bp.dia]);
+    if (v.hb) rows.push(['Hb', v.hb + ' g/dL']);
+    if (v.weight) rows.push([L('Weight', 'वजन'), v.weight + ' kg']);
+    if (v.temp) rows.push([L('Temp', 'तापमान'), v.temp + ' °C']);
+    if (v.actions && v.actions.length) rows.push([L('Given', 'दिया'), v.actions.map(function (k) { return label('actions', k); }).join(', ')]);
+    if (v.symptoms && v.symptoms.length) rows.push([L('Symptoms', 'लक्षण'), v.symptoms.map(function (k) { return label('symptoms', k); }).join(', ')]);
+    return '<dl class="kv">' + rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>';
+  }
+  V.saved = {
+    render: function () {
+      var ls = state.lastSaved; var p = ls && S.patient(ls.pid);
+      if (!p) { setTimeout(function () { go('#/home'); }); return shell({}, ''); }
+      var v = p.visits.filter(function (x) { return x.id === ls.vid; })[0];
+      var h = '<div class="saved-hero"><div class="big-check">' + ic('check', 46) + '</div><h2>' + L('Record saved', 'रिकॉर्ड सेव हो गया') + '</h2><p>' + esc(pname(p)) + ' · ' + esc(fmtDate(v.date, { day: 'numeric', month: 'long' })) + '</p></div>' +
+        flagsHtml(v.flags) +
+        '<div class="card reminder-card"><span class="rc-ic">' + ic('bell') + '</span><div><b>' + L('Follow-up reminder set', 'फॉलो-अप रिमाइंडर सेट') + '</b><span>' + esc(fmtDate(v.nextVisit, { weekday: 'long', day: 'numeric', month: 'long' })) + ' · ' + esc(relDay(v.nextVisit)) + '</span></div></div>' +
+        '<div class="card"><div class="card-h"><h3>' + L('Saved details', 'सेव की गई जानकारी') + '</h3><span class="tag ok">' + (v.source === 'voice' ? ic('mic', 12) + ' ' + L('Voice', 'आवाज़') : ic('keyboard', 12) + ' ' + L('Typed', 'टाइप')) + '</span></div>' + visitDetails(v) + '</div>' +
+        '<div class="btn-col"><a class="btn primary block" href="#/record" data-act="startRecord">' + ic('mic') + ' ' + L('Record next visit', 'अगली विज़िट रिकॉर्ड करें') + '</a>' +
+        '<div class="btn-row"><a class="btn ghost" href="#/patient/' + p.id + '">' + L('View patient', 'मरीज़ देखें') + '</a><a class="btn ghost" href="#/dashboard">' + L('Dashboard', 'डैशबोर्ड') + '</a></div></div>';
+      return shell({ title: '', active: 'home' }, h);
+    },
+    mount: function () {
+      var ls = state.lastSaved, p = ls && S.patient(ls.pid); if (!p) return;
+      var v = p.visits.filter(function (x) { return x.id === ls.vid; })[0];
+      var hi = lang() === 'hi';
+      var msg = hi ? 'रिकॉर्ड सेव हो गया। अगली विज़िट ' + fmtDate(v.nextVisit, { day: 'numeric', month: 'long' }) + ' को है।' : 'Record saved. Next visit on ' + fmtDate(v.nextVisit, { day: 'numeric', month: 'long' }) + '.';
+      if (v.flags.length) msg += hi ? ' ध्यान दें: यह केस फॉलो-अप के लिए चिह्नित है।' : ' Note: this case is flagged for follow-up.';
+      if (settings().autoRead) setTimeout(function () { speak(msg); }, 300);
+    }
+  };
+
+  /* ---------- patients ---------- */
+  V.patients = {
+    render: function (args, query) {
+      if (query.f) state.filter = query.f;
+      var f = state.filter, q = state.q.trim().toLowerCase();
+      var list = myPatients().filter(function (p) {
+        if (f === 'pregnancy' && !(p.type === 'pregnancy' && p.status === 'active')) return false;
+        if (f === 'newborn' && p.type !== 'newborn') return false;
+        if (f === 'attention' && !attention(p)) return false;
+        if (f === 'due' && ['overdue', 'today'].indexOf(dueState(p)) < 0) return false;
+        if (q && (p.name + ' ' + (p.nameHi || '') + ' ' + (p.village || '') + ' ' + (p.villageHi || '') + ' ' + (p.motherName || '') + ' ' + (p.motherNameHi || '')).toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      }).sort(function (a, b) { return (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || pname(a).localeCompare(pname(b)); });
+      var chips = [['all', L('All', 'सभी')], ['pregnancy', L('Pregnant', 'गर्भवती')], ['newborn', L('Newborn', 'नवजात')], ['due', L('Due', 'बाकी')], ['attention', L('Attention', 'ध्यान दें')]];
+      var h = '<div class="search"><span class="s-ic">' + ic('search', 18) + '</span><input id="q" type="search" value="' + esc(state.q) + '" placeholder="' + esc(L('Search name or village', 'नाम या गांव खोजें')) + '"><button class="icon-btn mic-sm" data-act="voiceSearch" aria-label="voice search">' + ic('mic', 18) + '</button></div>' +
+        '<div class="filter-chips">' + chips.map(function (c) { return '<button class="fchip ' + (f === c[0] ? 'on' : '') + '" data-act="filter" data-f="' + c[0] + '">' + esc(c[1]) + '</button>'; }).join('') + '</div>' +
+        '<p class="count">' + list.length + ' ' + L('patients', 'मरीज़') + (isSup() ? ' · ' + L('all ASHAs', 'सभी आशा') : '') + '</p>' +
+        '<div class="card list" id="plist">' + (list.length ? list.map(function (p) { return pRow(p); }).join('') : '<p class="empty">' + L('No patients match.', 'कोई मरीज़ नहीं मिला।') + '</p>') + '</div>' +
+        '<a class="fab" href="#/edit/new" aria-label="' + L('Add patient', 'मरीज़ जोड़ें') + '">' + ic('plus', 26) + '</a>';
+      return shell({ title: L('Patients', 'मरीज़'), active: 'patients' }, h);
+    },
+    mount: function () {
+      var q = document.getElementById('q');
+      q.addEventListener('input', function () { state.q = q.value; var pos = q.selectionStart; rerender(); var q2 = document.getElementById('q'); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) { } });
+    }
+  };
+
+  /* ---------- patient detail ---------- */
+  V.patient = {
+    render: function (args) {
+      var p = S.patient(args[0]);
+      if (!p || !canSee(p)) return shell({ back: true }, '<p class="empty">' + L('Patient not found', 'मरीज़ नहीं मिला') + '</p>');
+      var v = lastVisit(p), a = attention(p), asha = S.user(p.ashaId);
+      var h = '<div class="card p-head">' + avatar(p, 'lg') + '<div class="ph-t"><h2>' + esc(pname(p)) + '</h2>' +
+        (lang() !== 'hi' && p.nameHi ? '<small class="alt-name">' + esc(p.nameHi) + '</small>' : (lang() === 'hi' && p.nameHi && p.name !== p.nameHi ? '<small class="alt-name">' + esc(p.name) + '</small>' : '')) +
+        '<p>' + esc(subline(p)) + '</p><p class="muted">' +
+        (p.type === 'newborn' ? L('Mother: ', 'मां: ') + esc(lang() === 'hi' ? (p.motherNameHi || p.motherName) : p.motherName) : (p.age ? L('Age ', 'उम्र ') + p.age : '') + (p.husband ? ' · ' + L('Husband: ', 'पति: ') + esc(p.husband) : '')) +
+        '</p><p class="muted">' + ic('phone', 13) + ' ' + maskPhone(p.phone) + (isSup() && asha ? ' · ' + L('ASHA: ', 'आशा: ') + esc(uname(asha)) : '') + '</p></div></div>';
+      if (p.type === 'pregnancy' && p.status === 'active') {
+        var m = curMonths(p) || 0;
+        h += '<div class="card prog"><div class="prog-t"><span>' + L('Pregnancy progress', 'गर्भावस्था प्रगति') + '</span><b>' + Math.floor(m) + ' / 9 ' + L('months', 'महीने') + '</b></div><div class="bar"><i style="width:' + Math.min(100, m / 9 * 100) + '%"></i></div>' +
+          '<div class="tri"><span class="' + (m < 3.5 ? 'on' : '') + '">' + L('1st trimester', 'पहली तिमाही') + '</span><span class="' + (m >= 3.5 && m < 6.5 ? 'on' : '') + '">' + L('2nd', 'दूसरी') + '</span><span class="' + (m >= 6.5 ? 'on' : '') + '">' + L('3rd', 'तीसरी') + '</span></div></div>';
+      }
+      if (a) {
+        h += flagsHtml(v.flags);
+        if (isSup()) h += '<button class="btn ghost block" data-act="markReviewed" data-id="' + p.id + '">' + ic('check', 18) + ' ' + L('Mark as reviewed by ANM', 'ANM ने समीक्षा की — चिह्नित करें') + '</button>';
+      } else if (p.reviewedAt && v && v.flags && v.flags.length) {
+        h += '<div class="flag ok">' + ic('check', 16) + ' ' + L('Alerts reviewed by ANM on ', 'ANM ने समीक्षा की: ') + esc(fmtDate(p.reviewedAt)) + '</div>';
+      }
+      h += '<div class="mini-stats">' +
+        mini(L('BP', 'बीपी'), v && v.bp ? v.bp.sys + '/' + v.bp.dia : '—') +
+        mini(p.type === 'newborn' ? L('Temp', 'तापमान') : 'Hb', v ? (p.type === 'newborn' ? (v.temp ? v.temp + '°' : '—') : (v.hb || '—')) : '—') +
+        mini(L('Weight', 'वजन'), v && v.weight ? v.weight + ' kg' : '—') +
+        mini(L('Next visit', 'अगली विज़िट'), p.nextVisit ? fmtDate(p.nextVisit) : '—', dueState(p)) + '</div>';
+      if (p.status === 'active') h += '<a class="btn primary block" href="#/record/' + p.id + '" data-act="startRecord" data-pid="' + p.id + '">' + ic('mic') + ' ' + L('Record visit by voice', 'आवाज़ से विज़िट रिकॉर्ड करें') + '</a>';
+      h += '<div class="btn-row"><a class="btn ghost" href="#/edit/' + p.id + '">' + ic('edit', 18) + ' ' + L('Edit details', 'जानकारी बदलें') + '</a>' + (p.phone ? '<a class="btn ghost" href="tel:' + esc(p.phone) + '">' + ic('phone', 18) + ' ' + L('Call', 'कॉल') + '</a>' : '') + '</div>';
+      h += '<h3 class="sec-h">' + L('Visit history', 'विज़िट इतिहास') + ' (' + (p.visits || []).length + ')</h3><div class="timeline">' +
+        (p.visits || []).slice().reverse().map(function (x) {
+          var by = S.user(x.by);
+          return '<div class="tl-item ' + R.level(x.flags) + '"><div class="tl-dot"></div><div class="tl-body"><div class="tl-h"><b>' + esc(fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })) + '</b>' +
+            '<span class="src">' + (x.source === 'voice' ? ic('mic', 12) + ' ' + L('voice', 'आवाज़') : x.source === 'text' ? ic('keyboard', 12) + ' ' + L('typed', 'टाइप') : L('paper import', 'कागज़ से')) + '</span></div>' +
+            visitDetails(x) + (x.transcript ? '<q>' + esc(x.transcript) + '</q>' : '') +
+            (x.flags && x.flags.length ? '<div class="tl-flags">' + x.flags.map(function (f) { return '<span class="chip ' + f.level + '">' + esc((lang() === 'hi' ? f.hi : f.en).split(/[.।](?=\s|$)/)[0]) + '</span>'; }).join('') + '</div>' : '') +
+            '<small class="muted">' + L('Recorded by ', 'दर्ज किया: ') + esc(by ? uname(by) : '—') + '</small></div></div>';
+        }).join('') + '</div>';
+      return shell({ title: L('Patient', 'मरीज़'), back: true, active: 'patients' }, h);
+    }
+  };
+  function mini(k, v, due) { return '<div class="mini ' + (due ? 'due-' + due : '') + '"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>'; }
+
+  /* ---------- edit / add patient ---------- */
+  V.edit = {
+    render: function (args) {
+      var isNew = args[0] === 'new';
+      var p = isNew ? { type: 'pregnancy', status: 'active', nextVisit: P.util.addDays(today(), 7) } : S.patient(args[0]);
+      if (!p || (!isNew && !canSee(p))) return shell({ back: true }, '<p class="empty">—</p>');
+      var cm = curMonths(p);
+      function inp(name, lbl, val, type, extra) { return '<label class="f"><span>' + esc(lbl) + '</span><input name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" ' + (extra || '') + '></label>'; }
+      var h = '<form id="editForm" class="form card">' +
+        '<div class="seg"><button type="button" class="' + (p.type === 'pregnancy' ? 'on' : '') + '" data-act="editType" data-v="pregnancy">' + L('Pregnancy', 'गर्भावस्था') + '</button><button type="button" class="' + (p.type === 'newborn' ? 'on' : '') + '" data-act="editType" data-v="newborn">' + L('Newborn', 'नवजात') + '</button></div>' +
+        '<input type="hidden" name="type" value="' + p.type + '">' +
+        inp('name', L('Name (English)', 'नाम (अंग्रेज़ी)'), p.name, 'text', 'required') +
+        inp('nameHi', L('Name (Hindi)', 'नाम (हिंदी)'), p.nameHi) +
+        '<div class="f-preg"' + (p.type === 'newborn' ? ' hidden' : '') + '>' + inp('age', L('Age (years)', 'उम्र (साल)'), p.age, 'number', 'min="12" max="55"') +
+        inp('husband', L('Husband\'s name', 'पति का नाम'), p.husband) +
+        inp('months', L('Months pregnant (today)', 'गर्भ के महीने (आज)'), cm != null ? Math.floor(cm) : '', 'number', 'min="1" max="10" step="0.5"') + '</div>' +
+        '<div class="f-nb"' + (p.type !== 'newborn' ? ' hidden' : '') + '>' + inp('motherName', L('Mother\'s name', 'मां का नाम'), p.motherName) +
+        inp('birthDate', L('Date of birth', 'जन्म तिथि'), p.birthDate, 'date', 'max="' + today() + '"') + '</div>' +
+        inp('village', L('Village', 'गांव'), p.village) +
+        inp('phone', L('Phone', 'फ़ोन'), p.phone, 'tel', 'pattern="[0-9]{10}" inputmode="numeric"') +
+        inp('nextVisit', L('Next visit', 'अगली विज़िट'), p.nextVisit, 'date') +
+        (isNew ? '' : '<label class="f"><span>' + L('Status', 'स्थिति') + '</span><select name="status">' +
+          [['active', L('Active', 'सक्रिय')], ['delivered', L('Delivered', 'प्रसव हो गया')], ['closed', L('Closed / moved', 'बंद / स्थानांतरित')]].map(function (o) { return '<option value="' + o[0] + '"' + (p.status === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>') +
+        '<button class="btn primary block" type="submit">' + ic('check') + ' ' + L('Save', 'सेव करें') + '</button></form>';
+      return shell({ title: isNew ? L('Add patient', 'नया मरीज़') : L('Edit patient', 'मरीज़ बदलें'), back: true, nav: false }, h);
+    },
+    mount: function (args) {
+      var form = document.getElementById('editForm'); if (!form) return;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var fd = {}; Array.prototype.forEach.call(form.elements, function (el) { if (el.name) fd[el.name] = el.value.trim(); });
+        if (!fd.name) { toast(L('Name is required', 'नाम ज़रूरी है'), 'warn'); return; }
+        var isNew = args[0] === 'new';
+        var p = isNew ? { id: S.newId('p'), ashaId: state.user.id, status: 'active', createdAt: today(), visits: [] } : S.patient(args[0]);
+        p.type = fd.type; p.name = fd.name; p.nameHi = fd.nameHi; p.village = fd.village; p.phone = fd.phone; p.nextVisit = fd.nextVisit || null;
+        if (fd.status) p.status = fd.status;
+        if (p.type === 'pregnancy') { p.age = fd.age ? +fd.age : null; p.husband = fd.husband; if (fd.months) { p.monthsPregnant = +fd.months; p.monthsAsOf = today(); } }
+        else { p.motherName = fd.motherName; p.birthDate = fd.birthDate || today(); }
+        S.savePatient(p); S.log(state.user.id, isNew ? 'register' : 'edit', p.id);
+        toast(L('Saved', 'सेव हो गया'), 'ok');
+        go('#/patient/' + p.id);
+      });
+    }
+  };
+
+  /* ---------- reminders ---------- */
+  V.reminders = {
+    render: function () {
+      var b = reminderBuckets();
+      function sect(title, list, cls, why) {
+        if (!list.length) return '';
+        return '<h3 class="sec-h ' + cls + '">' + esc(title) + ' <span>' + list.length + '</span></h3><div class="card list">' +
+          list.map(function (p) { return '<div class="rem-row">' + pRow(p, why(p)) + (p.status === 'active' ? '<a class="rem-mic" href="#/record/' + p.id + '" data-act="startRecord" data-pid="' + p.id + '" aria-label="record">' + ic('mic', 18) + '</a>' : '') + '</div>'; }).join('') + '</div>';
+      }
+      var h = '';
+      if ('Notification' in window && Notification.permission !== 'granted') h += '<button class="banner info btn-banner" data-act="enableNotif">' + ic('bell', 18) + ' ' + L('Turn on phone notifications for visit reminders', 'विज़िट रिमाइंडर के लिए फ़ोन नोटिफ़िकेशन चालू करें') + '</button>';
+      h += sect(L('Overdue', 'बाकी (देरी)'), b.overdue, 'red', function (p) { return visitReason(p) + ' · ' + relDay(p.nextVisit); }) +
+        sect(L('Today', 'आज'), b.today, 'blue', function (p) { return visitReason(p) + ' · ' + village(p); }) +
+        sect(L('Next 7 days', 'अगले 7 दिन'), b.soon, 'muted', function (p) { return visitReason(p) + ' · ' + fmtDate(p.nextVisit, { weekday: 'short', day: 'numeric', month: 'short' }); }) +
+        sect(L('Needs ANM attention', 'ANM का ध्यान ज़रूरी'), b.attention, 'amber', function (p) { var f = lastVisit(p).flags[0]; return (lang() === 'hi' ? f.hi : f.en).split(/[.।](?=\s|$)/)[0]; });
+      if (!h || h.indexOf('sec-h') < 0) h += '<p class="empty">' + L('No reminders. Great work!', 'कोई रिमाइंडर नहीं। बहुत बढ़िया!') + '</p>';
+      return shell({ title: L('Reminders', 'रिमाइंडर'), active: 'reminders' }, h);
+    }
+  };
+
+  /* ---------- dashboard ---------- */
+  V.dashboard = {
+    render: function () {
+      var list = myPatients(), t = today();
+      var active = list.filter(function (p) { return p.status === 'active'; });
+      var preg = active.filter(function (p) { return p.type === 'pregnancy'; });
+      var nb = active.filter(function (p) { return p.type === 'newborn'; });
+      var visits = []; list.forEach(function (p) { (p.visits || []).forEach(function (v) { visits.push(v); }); });
+      var v30 = visits.filter(function (v) { return P.util.daysBetween(v.date, t) <= 30; });
+      var b = reminderBuckets();
+      var voiceN = visits.filter(function (v) { return v.source === 'voice'; }).length;
+      var h = '<p class="dash-sub">' + (isSup() ? L('All ASHAs under you', 'आपके अंतर्गत सभी आशा') : L('Your register', 'आपका रजिस्टर')) + ' · ' + esc(fmtDate(t, { day: 'numeric', month: 'long', year: 'numeric' })) + '</p>' +
+        '<div class="kpis">' +
+        kpi(list.length, L('Registered patients', 'कुल पंजीकृत'), 'users', 'blue', '#/patients?f=all') +
+        kpi(preg.length, L('Active pregnancies', 'सक्रिय गर्भावस्था'), 'heart', 'pink', '#/patients?f=pregnancy') +
+        kpi(nb.length, L('Newborns in care', 'नवजात देखभाल में'), 'baby', 'teal', '#/patients?f=newborn') +
+        kpi(v30.length, L('Visits done (30 days)', 'पूरी विज़िट (30 दिन)'), 'check', 'green', '') +
+        kpi(b.overdue.length + b.today.length, L('Pending follow-ups', 'बाकी फॉलो-अप'), 'clock', 'amber', '#/reminders') +
+        kpi(b.attention.length, L('Need attention', 'ध्यान ज़रूरी'), 'alert', 'red', '#/patients?f=attention') + '</div>';
+      // weekly visits chart
+      var weeks = [], max = 1;
+      for (var w = 5; w >= 0; w--) {
+        var end = P.util.addDays(t, -7 * w), start = P.util.addDays(end, -6);
+        var n = visits.filter(function (v) { return v.date >= start && v.date <= end; }).length;
+        max = Math.max(max, n); weeks.push({ n: n, lbl: w === 0 ? L('This wk', 'इस हफ़्ते') : fmtDate(start, { day: 'numeric', month: 'short' }) });
+      }
+      h += '<div class="card"><div class="card-h"><h3>' + L('Visits per week', 'हर हफ़्ते की विज़िट') + '</h3></div><div class="bchart">' +
+        weeks.map(function (x) { return '<div class="bc"><span class="bv">' + x.n + '</span><div class="bb" style="height:' + Math.max(4, x.n / max * 100) + '%"></div><span class="bl">' + esc(x.lbl) + '</span></div>'; }).join('') + '</div></div>';
+      // trimester split
+      var tri = [0, 0, 0]; preg.forEach(function (p) { var m = curMonths(p) || 0; tri[m < 3.5 ? 0 : m < 6.5 ? 1 : 2]++; });
+      var tot = Math.max(1, preg.length);
+      h += '<div class="card"><div class="card-h"><h3>' + L('Pregnancies by trimester', 'तिमाही के अनुसार गर्भावस्था') + '</h3></div><div class="stack">' +
+        tri.map(function (n, i) { return n ? '<i class="t' + i + '" style="width:' + (n / tot * 100) + '%">' + n + '</i>' : ''; }).join('') + '</div>' +
+        '<div class="legend"><span class="t0">' + L('1st', 'पहली') + '</span><span class="t1">' + L('2nd', 'दूसरी') + '</span><span class="t2">' + L('3rd (near delivery)', 'तीसरी (प्रसव नज़दीक)') + '</span></div></div>';
+      // records needing attention
+      h += '<div class="card"><div class="card-h"><h3>' + L('Records requiring attention', 'ध्यान देने वाले रिकॉर्ड') + '</h3><a class="link small" href="#/patients?f=attention">' + L('All', 'सभी') + '</a></div>' +
+        (b.attention.length ? b.attention.slice(0, 5).map(function (p) { var f = lastVisit(p).flags[0]; return pRow(p, (lang() === 'hi' ? f.hi : f.en).split(/[.।](?=\s|$)/)[0]); }).join('') : '<p class="empty">' + L('Nothing flagged', 'कुछ चिह्नित नहीं') + '</p>') + '</div>';
+      // voice usage
+      h += '<div class="card voice-card">' + ic('mic', 20) + '<div><b>' + voiceN + ' ' + L('records captured by voice', 'रिकॉर्ड आवाज़ से दर्ज') + '</b><small>' + L('≈ ' + voiceN * 4 + ' min of writing saved (est. 4 min per paper entry)', '≈ ' + voiceN * 4 + ' मिनट लिखने का समय बचा (अनुमान: 4 मिनट प्रति कागज़ी एंट्री)') + '</small></div></div>';
+      if (isSup()) {
+        h += '<div class="card"><div class="card-h"><h3>' + L('ASHA performance', 'आशा प्रदर्शन') + '</h3></div><table class="tbl"><thead><tr><th>' + L('ASHA', 'आशा') + '</th><th>' + L('Patients', 'मरीज़') + '</th><th>' + L('Visits 30d', 'विज़िट 30दि') + '</th><th>' + L('Overdue', 'बाकी') + '</th><th>' + L('Alerts', 'अलर्ट') + '</th></tr></thead><tbody>' +
+          S.users().filter(function (u) { return u.role === 'asha'; }).map(function (u) {
+            var ps = S.allPatients().filter(function (p) { return p.ashaId === u.id; });
+            var vv = 0; ps.forEach(function (p) { (p.visits || []).forEach(function (v) { if (P.util.daysBetween(v.date, t) <= 30) vv++; }); });
+            return '<tr><td>' + esc(uname(u)) + '</td><td>' + ps.length + '</td><td>' + vv + '</td><td>' + ps.filter(function (p) { return dueState(p) === 'overdue'; }).length + '</td><td>' + ps.filter(function (p) { return attention(p); }).length + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<button class="btn ghost block" data-act="exportCsv">' + ic('download', 18) + ' ' + L('Export register (CSV)', 'रजिस्टर एक्सपोर्ट करें (CSV)') + '</button>';
+      }
+      return shell({ title: L('Dashboard', 'डैशबोर्ड'), active: 'dashboard' }, h);
+    }
+  };
+  function kpi(n, text, icon, color, href) {
+    return '<' + (href ? 'a href="' + href + '"' : 'div') + ' class="kpi ' + color + '"><span class="k-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></' + (href ? 'a' : 'div') + '>';
+  }
+
+  /* ---------- settings ---------- */
+  V.settings = {
+    render: function () {
+      var s = settings(), th = s.thresholds, sup = isSup();
+      var TH = [
+        ['bpSys', L('BP alert — systolic ≥', 'बीपी चेतावनी — ऊपर ≥')], ['bpDia', L('BP alert — diastolic ≥', 'बीपी चेतावनी — नीचे ≥')],
+        ['bpSevereSys', L('BP urgent — systolic ≥', 'बीपी गंभीर — ऊपर ≥')], ['bpSevereDia', L('BP urgent — diastolic ≥', 'बीपी गंभीर — नीचे ≥')],
+        ['hbLow', L('Hb alert below (g/dL)', 'Hb चेतावनी से कम')], ['hbSevere', L('Hb urgent below (g/dL)', 'Hb गंभीर से कम')],
+        ['ageMin', L('Mother age alert below', 'मां की उम्र चेतावनी से कम')], ['ageMax', L('Mother age alert above', 'मां की उम्र चेतावनी से ज़्यादा')],
+        ['nbWeightLow', L('Newborn weight alert below (kg)', 'नवजात वजन चेतावनी से कम')], ['nbWeightSevere', L('Newborn weight urgent below (kg)', 'नवजात वजन गंभीर से कम')],
+        ['feverC', L('Fever at or above (°C)', 'बुखार ≥ (°C)')]
+      ];
+      var h = '<div class="card"><div class="card-h"><h3>' + L('Profile', 'प्रोफ़ाइल') + '</h3></div><div class="pb-main"><span class="avatar ' + (sup ? 'sup' : '') + '">' + esc(initials(state.user.name)) + '</span><div class="pb-t"><b>' + esc(uname(state.user)) + '</b><small>' + esc(lang() === 'hi' ? state.user.areaHi : state.user.area) + '</small></div><span class="tag ' + (sup ? 'new' : 'ok') + '">' + (sup ? 'ANM' : 'ASHA') + '</span></div></div>' +
+        '<div class="card"><div class="card-h"><h3>' + L('Language & voice', 'भाषा और आवाज़') + '</h3></div>' +
+        row(L('App language', 'ऐप की भाषा'), '<div class="seg small"><button class="' + (s.lang === 'hi' ? 'on' : '') + '" data-act="setLang" data-v="hi">हिंदी</button><button class="' + (s.lang === 'en' ? 'on' : '') + '" data-act="setLang" data-v="en">English</button></div>') +
+        row(L('Voice input language', 'बोलने की भाषा'), '<div class="seg small"><button class="' + (s.voiceLang === 'hi' ? 'on' : '') + '" data-act="voiceLang" data-v="hi">हिंदी</button><button class="' + (s.voiceLang === 'en' ? 'on' : '') + '" data-act="voiceLang" data-v="en">English</button></div>') +
+        row(L('Read back before saving', 'सेव से पहले पढ़कर सुनाएं'), '<label class="switch"><input type="checkbox" data-set="autoRead"' + (s.autoRead ? ' checked' : '') + '><i></i></label>') +
+        row(L('Speaking speed', 'बोलने की गति'), '<input type="range" min="0.6" max="1.3" step="0.05" value="' + s.rate + '" data-set="rate">') +
+        row(L('Speech recognition', 'आवाज़ पहचान'), '<span class="tag ' + (SR ? 'ok' : 'new') + '">' + (SR ? L('Available', 'उपलब्ध') : L('Text fallback', 'टेक्स्ट विकल्प')) + '</span>') + '</div>' +
+        '<div class="card"><div class="card-h"><h3>' + L('Clinical alert rules', 'क्लिनिकल चेतावनी नियम') + '</h3>' + (sup ? '<span class="tag new">' + L('Editable', 'बदल सकते हैं') + '</span>' : '<span class="tag">' + ic('lock', 12) + ' ' + L('ANM only', 'सिर्फ़ ANM') + '</span>') + '</div>' +
+        '<p class="muted small">' + L('Alerts only flag a record and direct the worker to a qualified professional. The app never diagnoses or prescribes.', 'चेतावनी सिर्फ़ रिकॉर्ड को चिह्नित करती है और योग्य स्वास्थ्य कर्मी के पास भेजती है। ऐप कभी निदान या दवा नहीं बताता।') + '</p>' +
+        '<form id="thForm" class="th-grid">' + TH.map(function (x) { return '<label><span>' + esc(x[1]) + '</span><input type="number" step="0.1" name="' + x[0] + '" value="' + th[x[0]] + '"' + (sup ? '' : ' disabled') + '></label>'; }).join('') +
+        (sup ? '<button class="btn primary block" type="submit">' + L('Save rules', 'नियम सेव करें') + '</button><button class="btn ghost block" type="button" data-act="resetRules">' + L('Restore defaults', 'डिफ़ॉल्ट वापस') + '</button>' : '') + '</form></div>' +
+        '<div class="card"><div class="card-h"><h3>' + ic('shield', 18) + ' ' + L('Privacy & security', 'गोपनीयता और सुरक्षा') + '</h3></div><ul class="plain">' +
+        '<li>' + L('Patient data stays on this device (no server, no cloud, no API keys).', 'मरीज़ का डेटा सिर्फ़ इसी डिवाइस पर (कोई सर्वर, क्लाउड या API key नहीं)।') + '</li>' +
+        '<li>' + L('PIN login; PINs stored only as salted SHA-256 hashes; 5 wrong tries = 30 s lock.', 'PIN लॉगिन; PIN सिर्फ़ SHA-256 हैश में; 5 गलत प्रयास = 30 सेकंड लॉक।') + '</li>' +
+        '<li>' + L('Auto-lock after ' + s.lockMinutes + ' minutes of inactivity.', s.lockMinutes + ' मिनट निष्क्रियता के बाद अपने आप लॉक।') + '</li>' +
+        '<li>' + L('Role-based access: ASHA sees only her patients; ANM sees all, edits rules, exports.', 'भूमिका-आधारित पहुंच: आशा सिर्फ़ अपने मरीज़ देखती है; ANM सब देखती है, नियम बदलती है, एक्सपोर्ट करती है।') + '</li>' +
+        '<li>' + L('Phone numbers masked; every save is written to an audit log.', 'फ़ोन नंबर छिपे; हर सेव ऑडिट लॉग में दर्ज।') + '</li></ul>' +
+        (sup ? '<p class="muted small">' + L('Audit log entries: ', 'ऑडिट लॉग एंट्री: ') + S.audit().length + '</p>' : '') + '</div>' +
+        '<div class="card"><button class="btn ghost block" data-act="resetDemo">' + ic('refresh', 18) + ' ' + L('Reset demo data', 'डेमो डेटा रीसेट करें') + '</button>' +
+        '<button class="btn danger block" data-act="logout">' + ic('logout', 18) + ' ' + L('Log out', 'लॉग आउट') + '</button></div>' +
+        '<p class="about">BolRegister v1.0 · Build for Bharat · ' + L('Prototype for demonstration', 'प्रदर्शन हेतु प्रोटोटाइप') + '</p>';
+      return shell({ title: L('Settings', 'सेटिंग्स'), back: true }, h);
+    },
+    mount: function () {
+      app.querySelectorAll('[data-set]').forEach(function (el) {
+        el.addEventListener('change', function () {
+          var k = el.getAttribute('data-set'), patch = {};
+          patch[k] = el.type === 'checkbox' ? el.checked : +el.value; S.setSettings(patch);
+          if (k === 'rate') speak(L('This is the speaking speed.', 'यह बोलने की गति है।'));
+        });
+      });
+      var f = document.getElementById('thForm');
+      if (f && isSup()) f.addEventListener('submit', function (e) {
+        e.preventDefault(); var th = {};
+        Array.prototype.forEach.call(f.elements, function (el) { if (el.name) th[el.name] = parseFloat(el.value); });
+        S.setSettings({ thresholds: th }); S.log(state.user.id, 'rules-updated');
+        toast(L('Rules saved — new records will use them.', 'नियम सेव — नए रिकॉर्ड पर लागू होंगे।'), 'ok');
+      });
+    }
+  };
+  function row(k, v) { return '<div class="srow"><span>' + esc(k) + '</span>' + v + '</div>'; }
+
+  /* ================= ACTIONS ================= */
+  var A = {
+    back: function () { if (history.length > 1) history.back(); else go('#/home'); },
+    toggleLang: function () { S.setSettings({ lang: lang() === 'hi' ? 'en' : 'hi' }); rerender(); },
+    setLang: function (el) { S.setSettings({ lang: el.getAttribute('data-v') }); rerender(); },
+    voiceLang: function (el) { S.setSettings({ voiceLang: el.getAttribute('data-v') }); el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); }); },
+    pickUser: function (el) { state.loginUser = el.getAttribute('data-id') || null; state.pin = ''; render(); },
+    pinKey: function (el) {
+      if (lockRemaining()) return;
+      var k = el.getAttribute('data-k');
+      if (k === 'del') state.pin = state.pin.slice(0, -1); else if (state.pin.length < 4) state.pin += k;
+      if (state.pin.length === 4) {
+        if (S.verifyPin(state.loginUser, state.pin)) {
+          state.user = S.user(state.loginUser); state.loginUser = null; state.pin = ''; state.attempts = 0;
+          S.session.set({ uid: state.user.id }); S.log(state.user.id, 'login'); state.lastActive = Date.now();
+          go('#/home'); maybeNotifyDue(); return;
+        }
+        state.attempts++; state.pin = '';
+        if (state.attempts >= 5) { state.lockUntil = Date.now() + 30000; state.attempts = 0; }
+        render();
+        var dots = document.getElementById('pinDots'); if (dots) dots.classList.add('shake');
+        var er = document.getElementById('pinErr'); if (er && !er.textContent) er.textContent = L('Wrong PIN, try again', 'गलत PIN, फिर कोशिश करें');
+        return;
+      }
+      render();
+    },
+    startRecord: function (el, e) { e.preventDefault(); state.autoStart = true; var pid = el.getAttribute('data-pid'); go(pid ? '#/record/' + pid : '#/record'); },
+    micNav: function (el, e) { e.preventDefault(); state.autoStart = true; go('#/record'); },
+    typeMode: function (el, e) { e.preventDefault(); state.autoStart = false; state.typeMode = true; go('#/record'); },
+    toggleListen: function () { if (state.listening) stopListening(); else startListening(); },
+    sample: function (el) { var ta = document.getElementById('transcript'); ta.value = SAMPLES[+el.getAttribute('data-i')]; state.usedVoice = false; ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast(L('Demo sentence inserted (text fallback)', 'डेमो वाक्य डाला गया (टेक्स्ट विकल्प)')); },
+    process: function (el) { if (state.listening) stopListening(true); processTranscript(el.getAttribute('data-pid')); },
+    confirmField: function (el) { markConfirmed(el.getAttribute('data-f')); },
+    setType: function (el) { var d = state.draft; d.type = el.getAttribute('data-v'); if (d.type === 'newborn') d.sys = d.dia = null; rerender(); },
+    toggleChip: function (el) {
+      var d = state.draft, g = el.getAttribute('data-g'), k = el.getAttribute('data-k'), arr = d[g], i = arr.indexOf(k);
+      if (i >= 0) arr.splice(i, 1); else arr.push(k);
+      el.classList.toggle('on', i < 0); refreshReview();
+    },
+    readBack: function () { readBack(); },
+    reRecord: function () { var pid = state.draft && state.draft.patientId; state.autoStart = true; go(pid ? '#/record/' + pid : '#/record'); },
+    save: function () { saveDraft(); },
+    voiceConfirm: function () {
+      listenOnce(function (alts) {
+        var t = alts.join(' | ');
+        if (/(nahi|nahin|नहीं|नही|\bno\b|galat|गलत|wrong)/.test(t)) { speak(L('Okay. Please correct the details.', 'ठीक है। जानकारी सुधार लें।')); return; }
+        if (/(haan|han|\bha\b|हाँ|हां|हा|yes|yeah|sahi|सही|theek|ठीक|save|सेव|\bok\b|okay)/.test(t)) {
+          if (pendingCount(state.draft)) speak(L('Please confirm the yellow fields first.', 'पहले पीले बॉक्स की पुष्टि करें।'));
+          else saveDraft();
+          return;
+        }
+        toast(L('Heard: ', 'सुना: ') + alts[0]);
+      }, L('Listening… say “Yes” or “No”', 'सुन रहे हैं… “हाँ” या “नहीं” बोलें'));
+    },
+    filter: function (el) { state.filter = el.getAttribute('data-f'); go('#/patients'); },
+    voiceSearch: function () { listenOnce(function (alts) { state.q = alts[0].replace(/[.।]/g, ''); rerender(); }, L('Say a name…', 'नाम बोलें…')); },
+    markReviewed: function (el) { var p = S.patient(el.getAttribute('data-id')); p.reviewedAt = today(); p.reviewedBy = state.user.id; S.savePatient(p); S.log(state.user.id, 'reviewed', p.id); toast(L('Marked as reviewed', 'समीक्षा दर्ज'), 'ok'); rerender(); },
+    editType: function (el) {
+      var v = el.getAttribute('data-v'), f = document.getElementById('editForm');
+      f.querySelector('[name=type]').value = v;
+      f.querySelector('.f-preg').hidden = v !== 'pregnancy'; f.querySelector('.f-nb').hidden = v !== 'newborn';
+      el.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === el); });
+    },
+    enableNotif: function () {
+      Notification.requestPermission().then(function (perm) {
+        if (perm === 'granted') { toast(L('Notifications on', 'नोटिफ़िकेशन चालू'), 'ok'); maybeNotifyDue(true); }
+        else toast(L('Notifications blocked — reminders stay inside the app.', 'नोटिफ़िकेशन बंद — रिमाइंडर ऐप में दिखेंगे।'), 'warn');
+        rerender();
+      });
+    },
+    exportCsv: function () {
+      var rows = [['id', 'name', 'name_hi', 'type', 'status', 'asha', 'village', 'age', 'months_or_days', 'last_visit', 'last_bp', 'last_hb', 'last_weight', 'next_visit', 'alert_level']];
+      myPatients().forEach(function (p) {
+        var v = lastVisit(p);
+        rows.push([p.id, p.name, p.nameHi || '', p.type, p.status, p.ashaId, p.village || '', p.age || '', p.type === 'pregnancy' ? Math.floor(curMonths(p) || 0) + 'm' : nbDays(p) + 'd',
+          v ? v.date : '', v && v.bp ? v.bp.sys + '/' + v.bp.dia : '', v && v.hb || '', v && v.weight || '', p.nextVisit || '', attention(p) || 'normal']);
+      });
+      var csv = '﻿' + rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'bolregister-' + today() + '.csv'; a.click();
+      S.log(state.user.id, 'export');
+    },
+    resetRules: function () { var th = {}; for (var k in R.DEFAULT_THRESHOLDS) th[k] = R.DEFAULT_THRESHOLDS[k]; S.setSettings({ thresholds: th }); toast(L('Defaults restored', 'डिफ़ॉल्ट वापस'), 'ok'); rerender(); },
+    resetDemo: function () { if (confirm(L('Reset all demo data? Records you added will be removed.', 'सारा डेमो डेटा रीसेट करें? आपके जोड़े रिकॉर्ड हट जाएंगे।'))) { S.reset(); state.user = S.user(state.user.id); toast(L('Demo data reset', 'डेमो डेटा रीसेट'), 'ok'); go('#/home'); } },
+    logout: function () { logout(); }
+  };
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el || !app.contains(el) && el.id !== 'toast') return;
+    var fn = A[el.getAttribute('data-act')];
+    if (fn) fn(el, e);
+  });
+
+  /* ---------------- notifications / lock ---------------- */
+  function maybeNotifyDue(force) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !state.user) return;
+    var key = 'bolregister.notified.' + state.user.id;
+    if (!force && localStorage.getItem(key) === today()) return;
+    var b = reminderBuckets(), n = b.today.length + b.overdue.length;
+    if (!n) return;
+    try { new Notification('BolRegister', { body: L(n + ' visits due today (' + b.overdue.length + ' overdue)', 'आज ' + n + ' विज़िट बाकी (' + b.overdue.length + ' देरी से)'), icon: 'icons/icon.svg' }); localStorage.setItem(key, today()); } catch (e) { }
+  }
+  function logout(msg) {
+    if (state.user) S.log(state.user.id, 'logout');
+    stopListening(true); if (hasTTS) speechSynthesis.cancel();
+    state.user = null; state.draft = null; S.session.clear();
+    if (msg) toast(msg);
+    go('#/login');
+  }
+  ['click', 'keydown', 'touchstart', 'input'].forEach(function (ev) { document.addEventListener(ev, function () { state.lastActive = Date.now(); }, { passive: true }); });
+  setInterval(function () {
+    if (state.user && !state.listening && Date.now() - state.lastActive > (settings().lockMinutes || 5) * 60000)
+      logout(L('Locked after inactivity', 'निष्क्रियता के कारण लॉक'));
+  }, 15000);
+
+  /* ---------------- router ---------------- */
+  var current = null;
+  function parseHash() {
+    var h = location.hash.replace(/^#\/?/, '') || 'home';
+    var qi = h.indexOf('?'), query = {};
+    if (qi >= 0) { h.slice(qi + 1).split('&').forEach(function (kv) { var p = kv.split('='); query[p[0]] = decodeURIComponent(p[1] || ''); }); h = h.slice(0, qi); }
+    var parts = h.split('/');
+    return { name: parts[0], args: parts.slice(1), query: query };
+  }
+  function render() {
+    var r = parseHash();
+    if (!state.user && r.name !== 'login') { location.replace('#/login'); return; }
+    if (state.user && r.name === 'login') { location.replace('#/home'); return; }
+    var view = V[r.name] || V.home;
+    if (current && current !== view && current.unmount) current.unmount();
+    current = view;
+    app.className = 'app' + (view.full ? ' full' : '');
+    app.innerHTML = view.render(r.args, r.query);
+    document.documentElement.lang = lang() === 'hi' ? 'hi' : 'en';
+    if (view.mount) view.mount(r.args, r.query);
+  }
+  window.addEventListener('hashchange', function () { render(); var m = app.querySelector('main'); if (m) m.scrollTop = 0; window.scrollTo(0, 0); });
+
+  /* ---------------- boot ---------------- */
+  var sess = S.session.get();
+  if (sess && sess.uid && S.user(sess.uid)) state.user = S.user(sess.uid);
+  if (hasTTS) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = function () { }; }
+  render();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function () { });
+  window.BolApp = { state: state, render: render }; // for debugging / tests
+})();

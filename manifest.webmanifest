@@ -1,0 +1,11 @@
+{
+  "name": "BolRegister — voice register for ASHA workers",
+  "short_name": "BolRegister",
+  "description": "Speak the visit in Hindi or English. The maternal & newborn register fills itself.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F7FB",
+  "theme_color": "#1E6FD9",
+  "lang": "hi",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
