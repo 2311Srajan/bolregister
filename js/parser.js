@@ -30,11 +30,31 @@
   var RE_HI_ROMAN = new RegExp('\\b(' + alt(HI_ROMAN) + ')\\b(?=\\s+' + UNIT + ')', 'g');
   var RE_HI_DEV = new RegExp('(^|[\\s,.।])(' + alt(HI_DEV) + ')(?=\\s+' + UNIT + ')', 'g');
 
+  /* Hindi number words used for BP / Hb readings: "एक सौ बीस बटा अस्सी" -> "120 बटा 80" */
+  var HI_TENS = { 'दस': 10, 'बीस': 20, 'तीस': 30, 'चालीस': 40, 'पचास': 50, 'साठ': 60, 'पैंसठ': 65, 'सत्तर': 70, 'बहत्तर': 72, 'पचहत्तर': 75, 'छिहत्तर': 76, 'अठहत्तर': 78,
+    'अस्सी': 80, 'बयासी': 82, 'चौरासी': 84, 'पचासी': 85, 'अट्ठासी': 88, 'नब्बे': 90, 'बानवे': 92, 'चौरानवे': 94, 'पंचानवे': 95, 'छियानवे': 96,
+    'bees': 20, 'tees': 30, 'chalis': 40, 'chaalis': 40, 'pachas': 50, 'pachaas': 50, 'sattar': 70, 'assi': 80, 'nabbe': 90, 'nabbey': 90 };
+  var TENS_ALT = alt(HI_TENS), B0 = '(^|[\\s,.।])', B1 = '(?=[\\s,.।]|$)';
+  var SEP = '(?:बटा|बट्टा|बटे|बात|बाय|बाई|by|bata|baat|over|/)';
+  var RE_SAU = new RegExp(B0 + '(?:(एक|ek|डेढ़|डेढ|dedh|दो|do)\\s+)?(?:सौ|sau)(?:\\s+(' + TENS_ALT + '))?' + B1, 'g');
+  var RE_TENS_SEP = new RegExp(B0 + '(' + TENS_ALT + ')(?=\\s*' + SEP + ')', 'g');
+  var RE_SEP_TENS = new RegExp('(' + SEP + '\\s*)(' + TENS_ALT + ')' + B1, 'g');
+  function hindiNumbers(s) {
+    s = s.replace(RE_SAU, function (m, p, mult, tens) {
+      var base = /डेढ|dedh/.test(mult || '') ? 150 : /दो|^do$/.test(mult || '') ? 200 : 100;
+      return p + (base + (tens ? HI_TENS[tens] : 0));
+    });
+    s = s.replace(RE_TENS_SEP, function (m, p, w) { return p + HI_TENS[w]; });
+    s = s.replace(RE_SEP_TENS, function (m, sep, w) { return sep + HI_TENS[w]; });
+    return s;
+  }
+
   function normalize(text) {
     var s = String(text || '');
     if (s.normalize) s = s.normalize('NFC');
     s = s.replace(/[०-९]/g, function (d) { return DEV_DIGITS[d]; });
     s = s.toLowerCase();
+    s = hindiNumbers(s);
     s = s.replace(/\ba (week|month|day)\b/g, '1 $1');
     s = s.replace(RE_EN_NUM, function (m) { return String(EN_NUM[m]); });
     s = s.replace(RE_HI_ROMAN, function (m) { return String(HI_ROMAN[m]); });

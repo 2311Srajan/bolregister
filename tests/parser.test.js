@@ -151,4 +151,15 @@ test('ASR heard "बात" instead of "बटा" (real mic output)', () => {
   assert.strictEqual(r.nextVisitDays, 14);
 });
 
+test('BP spoken in Hindi words: "एक सौ तीस बटा नब्बे", "डेढ़ सौ बटा सौ", "ek sau bees by assi"', () => {
+  assert.deepStrictEqual(parse('सुनीता बीपी एक सौ तीस बटा नब्बे').bp, { sys: 130, dia: 90 });
+  assert.deepStrictEqual(parse('रेखा बीपी डेढ़ सौ बटा सौ, सिर दर्द').bp, { sys: 150, dia: 100 });
+  assert.deepStrictEqual(parse('Sunita bp ek sau bees by assi').bp, { sys: 120, dia: 80 });
+  assert.deepStrictEqual(parse('सुनीता बीपी 120 बटा अस्सी').bp, { sys: 120, dia: 80 });
+  const r = parse('सुनीता सात महीने, बीपी एक सौ चालीस बात पचासी, अगली विज़िट दो हफ्ते बाद');
+  assert.deepStrictEqual(r.bp, { sys: 140, dia: 85 });
+  assert.strictEqual(r.monthsPregnant, 7);
+  assert.strictEqual(r.nextVisitDays, 14);
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));
