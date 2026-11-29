@@ -86,6 +86,8 @@
                { d: -9, months: 8, bp: [116, 74], hb: 6.8, weight: 52, actions: ['ifa', 'referral'] }] }
   ];
 
+  /* Clearly-fake demo RCH IDs (12 digits, start with 9) — real IDs come from the MCP card */
+  function demoRch(id) { var n = parseInt(String(id).replace(/\D/g, ''), 10) || 1; return '9' + ('00000000000' + (n * 7919 + 4815162)).slice(-11); }
   function seed() {
     var t = P.util.iso(new Date());
     function rel(n) { return n == null ? null : P.util.addDays(t, n); }
@@ -96,6 +98,7 @@
         husband: s.husband || '', phone: s.phone, ashaId: s.ashaId, type: s.type, status: s.status || 'active',
         nextVisit: rel(s.next), createdAt: rel(s.visits[0].d - 3), visits: []
       };
+      p.rchId = demoRch(s.id);
       if (s.type === 'pregnancy') { p.monthsPregnant = s.months; p.monthsAsOf = rel(s.asOf); }
       else { p.birthDate = rel(s.birth); p.motherName = s.motherName; p.motherNameHi = s.motherNameHi; }
       s.visits.forEach(function (v, i) {
@@ -105,7 +108,8 @@
           id: 'v' + (++vc), date: rel(v.d), by: s.ashaId, months: v.months || null, nbDays: v.nbDays != null ? v.nbDays : null,
           bp: bp, hb: v.hb || null, weight: v.weight || null, temp: v.temp || null, actions: v.actions || [], symptoms: v.symptoms || [],
           nextVisit: i + 1 < s.visits.length ? rel(s.visits[i + 1].d) : rel(s.next),
-          transcript: v.tr || '', flags: R.evaluate(rec, {}), source: v.tr ? 'voice' : 'paper-import'
+          transcript: v.tr || '', flags: R.evaluate(rec, {}), source: v.tr ? 'voice' : 'paper-import',
+          rchSyncedAt: v.d <= -10 ? rel(v.d + 2) : null
         });
       });
       return p;
@@ -115,7 +119,7 @@
       version: 1,
       users: DEMO_USERS.map(function (u) { return { id: u.id, name: u.name, nameHi: u.nameHi, role: u.role, area: u.area, areaHi: u.areaHi, pinHash: hashPin(u.id, u.pin) }; }),
       patients: patients,
-      settings: { lang: 'hi', voiceLang: 'hi', autoRead: true, rate: 0.95, lockMinutes: 5, thresholds: thresholds },
+      settings: { lang: 'hi', voiceLang: 'hi', autoRead: true, rate: 0.95, lockMinutes: 5, thresholds: thresholds, ai: { mode: 'auto', key: '', model: 'gemini-2.5-flash' } },
       audit: []
     };
   }
@@ -124,6 +128,9 @@
   function load() {
     try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
     if (!db || db.version !== 1) { db = seed(); persist(); }
+    // light migration for browsers that saved data before these fields existed
+    if (!db.settings.ai) db.settings.ai = { mode: 'auto', key: '', model: 'gemini-2.5-flash' };
+    db.patients.forEach(function (p) { if (!p.rchId && /^p\d+$/.test(p.id)) p.rchId = demoRch(p.id); });
   }
   load();
 
@@ -152,7 +159,7 @@
     getSettings: function () { return db.settings; },
     setSettings: function (patch) { for (var k in patch) db.settings[k] = patch[k]; persist(); },
     newId: function (prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); },
-    reset: function () { var lang = db.settings.lang; db = seed(); db.settings.lang = lang; persist(); },
+    reset: function () { var lang = db.settings.lang, ai = db.settings.ai; db = seed(); db.settings.lang = lang; if (ai) db.settings.ai = ai; persist(); },
     session: {
       get: function () { try { return JSON.parse(sessionStorage.getItem(SKEY)); } catch (e) { return null; } },
       set: function (v) { try { sessionStorage.setItem(SKEY, JSON.stringify(v)); } catch (e) { } },

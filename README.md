@@ -23,6 +23,7 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 |---|---|
 | Voice recording | Web Speech API (`hi-IN` / `en-IN`), live transcript, pulsing mic, waveform, timer, auto-stop |
 | AI extraction | On-device engine (`js/parser.js`) for Devanagari, Roman Hindi and English: Hindi number words (सात, do hafte, साढ़े), Devanagari digits, "130 बटा 90", negation ("sujan nahi"), °F→°C, grams→kg, fuzzy name matching |
+| **AI cross-check** | A second, independent extraction by AI: Chrome's **built-in on-device AI** (Gemini Nano, no key, nothing leaves the phone) or **Gemini** with your own key (entered in Settings, stored only in the browser, never in this repo). Fields both engines agree on get **✓ AI**. Disagreements and AI-only values turn **yellow** so the worker decides ("Keep mine" / "Use AI value"). The patient's name and phone numbers are removed before anything is sent to Gemini |
 | Confirmation screen | Editable fields, read-back aloud (TTS), uncertain fields must be confirmed, so **nothing uncertain is saved silently** |
 | Maternal health monitoring | Pregnancy progress + trimester, ANC history timeline, newborn (HBNC) visits |
 | Configurable clinical rules | `js/rules.js`: BP, Hb, maternal age, newborn weight, fever, danger signs. Thresholds can be edited by the ANM in Settings. Rules only **flag and refer**; they never diagnose or prescribe |
@@ -30,6 +31,7 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 | Dashboard & analytics | Registered patients, active pregnancies, newborns, visits (30 d), pending follow-ups, records needing attention, weekly chart, trimester split, per-ASHA table (ANM), CSV export |
 | Patient management | Search (typed or **voice search**), filters, view, edit, add, status (active / delivered / closed) |
 | Hindi + English | Full UI in both languages with a one-tap switch. Voice input language can be set separately |
+| **RCH / ANMOL-ready** | Records are kept in RCH-aligned fields (RCH ID, ANC/HBNC visit, BP, Hb, IFA/Td, danger signs, high-risk flag, next due date). The app checks them, shows what needs fixing and exports an upload file. The ANM marks records as uploaded. *Sandbox: a live push to the RCH portal / ANMOL needs state NHM API credentials, planned for the pilot. BolRegister adds to RCH and does not replace it.* |
 | Ask by voice | Ask the register a question and hear the answer aloud: “आज किसके घर जाना है?”, “किस पर ध्यान देना है?”, “सुनीता का पिछला बीपी?” |
 | Reach the family | One-tap **WhatsApp reminder** in Hindi to the beneficiary's number |
 | Fits today's system | **Printable monthly register** (paper format, A4, Save-as-PDF) generated from the voice records, so the ASHA can still submit paper while the system shifts to digital |
@@ -70,13 +72,14 @@ node tests/parser.test.js   # 17 tests: Hindi, Hinglish, English, negation, newb
 index.html            app shell (PWA)
 css/styles.css        mobile-first UI: soft blue/white, 48px+ touch targets
 js/parser.js          voice-note → structured record (+ uncertainty per field)
+js/ai.js              optional AI cross-check (Chrome built-in AI / Gemini BYO key)
 js/rules.js           configurable clinical alert rules (flag & refer only)
 js/store.js           on-device store, demo seed data, PIN hashing
 js/app.js             screens, speech recognition, read-back, reminders, dashboard
 sw.js                 offline cache
 tests/                parser + rules tests (plain Node)
 ```
-Why a rule-based extractor instead of a cloud LLM? It runs offline in villages, costs nothing per record, needs no secret keys, keeps patient data on the phone, and its behaviour can be checked and audited, which matters for health data. The parser sits behind one function (`BolParser.parse`), so an LLM or Bhashini/IndicWhisper backend can be swapped in later.
+Why on-device extraction first, with AI as a cross-check? It runs offline in villages, costs nothing per record, needs no secret keys, keeps patient data on the phone, and its behaviour can be checked and audited, which matters for health data. AI is added as an **independent second opinion**, not a replacement. Two engines that disagree are a safety signal, so the worker confirms. With no AI available the app still works fully offline.
 
 ## Safety
 - AI never diagnoses or prescribes. Alerts say *"get it reviewed by the ANM / refer to PHC"* and every alert carries a disclaimer.

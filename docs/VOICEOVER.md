@@ -19,6 +19,7 @@ Before recording: live link → Settings → *Reset demo data* → log out. Keep
 
 **[Do]** Let the review screen open and **let the read-back play fully.**
 > "App ne Sunita ko register mein dhoondh liya. Mahine, BP, iron tablets aur agli visit ki date nikal li, aur sab padhke sunaya, taaki ASHA bina padhe confirm kar sake. BP 90 diastolic hai, isliye clinical rule ne case ko ANM review ke liye flag kiya. AI kabhi diagnose nahi karta, sirf refer karta hai."
+> *(If an AI key is set in Settings)* "Upar dekhiye: AI cross-check. AI ne alag se details nikaali. Jo dono mein match hua uspe tick hai, aur jo alag hai woh peela, taaki ASHA khud decide kare."
 
 **1:15 – 1:35 · Save + reminder + WhatsApp** **[Do]** Tap *Confirm & Save* → show the reminder card → point to the WhatsApp button
 > "Save karte hi follow-up reminder set ho gaya, aur ek tap mein parivaar ko Hindi mein WhatsApp reminder bhi jaa sakta hai."
@@ -29,6 +30,9 @@ Before recording: live link → Settings → *Reset demo data* → log out. Keep
 
 **2:00 – 2:20 · Ask by voice** **[Do]** Home → *बोलकर पूछें* → tap the mic → say **"आज किसके घर जाना है?"**
 > "ASHA register se bol kar sawaal bhi pooch sakti hai, aur app bolkar jawab deti hai: aaj kin gharon mein jaana hai, kis par dhyaan dena hai, ya kisi mareez ka pichhla BP."
+
+**(optional, +10 s) · RCH** **[Do]** Dashboard → *RCH / ANMOL sync*
+> "Records RCH format mein validate hokar ek upload file ban jaate hain, taaki ANM unhe ANMOL mein daal sake. Hum sarkari system ki jagah nahi lete, uske saath jud jaate hain."
 
 **2:20 – 2:40 · Dashboard, register, ANM** **[Do]** Dashboard → scroll → *Print monthly register* → back → log out → *Meena (ANM)* → Settings → rules
 > "Dashboard turant update hota hai. Voice records se monthly register paper format mein print ho jaata hai, jo aaj ke system ke saath kaam karta hai. ANM supervisor sab ASHAs ka data dekhti hai aur clinical thresholds khud set karti hai."
