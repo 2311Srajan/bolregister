@@ -33,7 +33,7 @@
     var s = root.Store && root.Store.getSettings();
     var a = (s && s.ai) || {};
     var conf = root.BOLREGISTER_CONFIG || {};
-    return { mode: a.mode || 'auto', key: a.key || '', model: a.model || 'gemini-2.5-flash', proxy: conf.aiProxyUrl || '' };
+    return { mode: a.mode || 'auto', key: a.key || '', model: a.model || 'gemini-3.5-flash-lite', proxy: conf.aiProxyUrl || '' };
   }
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms); })]);

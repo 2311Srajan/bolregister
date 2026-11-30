@@ -9,7 +9,7 @@
  * Requests are accepted only from the project sites and are rate-limited.
  *
  * Deploy: Cloudflare dashboard -> Workers & Pages -> Create Worker -> paste this file -> Deploy.
- * Then Settings -> Variables and Secrets -> add Secret GEMINI_API_KEY. Optional plain variable MODEL.
+ * Then Settings -> Variables and Secrets -> add Secret GEMINI_API_KEY. Optional plain variable MODEL (otherwise current Gemini Flash models are tried in order).
  */
 const ALLOWED_ORIGINS = ['https://2311srajan.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
 const ACTIONS = ['ifa', 'calcium', 'td', 'vaccine', 'ors', 'referral', 'counselling', 'breastfeeding'];
@@ -75,17 +75,24 @@ export default {
     const text = String((body && body.text) || '').slice(0, waitless ? 3500 : askJob ? 6000 : 800);
     if (!text.trim()) return json({ error: 'empty text' }, 400, cors);
 
-    const model = env.MODEL || 'gemini-2.5-flash';
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: waitless ? SYS_WAITLESS : askJob ? SYS_ASK : SYS }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: { temperature: waitless ? 0.3 : askJob ? 0.2 : 0, responseMimeType: 'application/json' }
-      })
+    // Google keeps retiring model names; try the configured one, then current ones, until one answers.
+    const models = [env.MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash']
+      .filter((m, i, a) => m && a.indexOf(m) === i);
+    const payload = JSON.stringify({
+      systemInstruction: { parts: [{ text: waitless ? SYS_WAITLESS : askJob ? SYS_ASK : SYS }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: { temperature: waitless ? 0.3 : askJob ? 0.2 : 0, responseMimeType: 'application/json' }
     });
-    if (!r.ok) return json({ error: 'gemini error ' + r.status }, 502, cors);
+    let r, used = '', lastStatus = 0;
+    for (const m of models) {
+      r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: payload
+      });
+      lastStatus = r.status; used = m;
+      if (r.ok) break;
+      if (r.status !== 404 && r.status !== 400 && r.status !== 403) break; // only skip models that are missing / not allowed
+    }
+    if (!r.ok) return json({ error: 'gemini error ' + lastStatus + ' (' + used + ')' }, 502, cors);
     const j = await r.json();
     const cand = (j.candidates || [])[0] || {};
     const out = ((cand.content || {}).parts || []).map((p) => p.text || '').join('');
