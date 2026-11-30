@@ -413,3 +413,27 @@ input[type=range] { accent-color: var(--blue); width: 140px; }
 .banner.info span { flex:1; }
 .small-tbl { font-size:13px; }
 .small-tbl td:not(:first-child), .small-tbl th:not(:first-child) { text-align:left; color:var(--muted); font-family:ui-monospace, Menlo, monospace; font-size:12px; }
+
+/* ---------- AI layer (premium) ---------- */
+:root { --ai1: #6D28D9; --ai2: #1E6FD9; --ai3: #0EA5A4; --ai-grad: linear-gradient(120deg, var(--ai1), var(--ai2) 55%, var(--ai3)); }
+.ai-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: #fff; background: var(--ai-grad); box-shadow: 0 3px 10px rgba(109, 40, 217, .25); letter-spacing: .1px; }
+.ai-card { position: relative; border: 1.5px solid transparent; background: linear-gradient(#fff, #fff) padding-box, linear-gradient(120deg, rgba(109,40,217,.45), rgba(30,111,217,.35), rgba(14,165,164,.45)) border-box; }
+.ai-card .card-h h3 .ic { color: var(--ai1); }
+.ai-note { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; }
+.ai-note.warn { color: var(--warn); }
+.ai-plan { margin-top: 10px; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, #F5F0FF, #EEF5FF 60%, #EAFBFA); }
+.ai-plan > p { margin: 8px 0 0; font-size: 15.5px; white-space: pre-line; }
+.brief > p { margin: 4px 0 10px; font-size: 15.5px; }
+.btn.ai-btn { background: var(--ai-grad); color: #fff; box-shadow: 0 6px 18px rgba(109, 40, 217, .28); background-size: 160% 100%; transition: background-position .5s, transform .08s; }
+.btn.ai-btn:hover { background-position: 100% 0; }
+.btn.ai-btn:active { transform: scale(.98); }
+.tchip.ai { border-color: #D9CCFB; color: var(--ai1); background: #FAF7FF; display: inline-flex; align-items: center; gap: 4px; }
+.shimmer { display: grid; gap: 8px; margin: 10px 0 2px; }
+.shimmer i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #EEE9FB 0%, #DCE8FB 40%, #EEE9FB 80%); background-size: 200% 100%; animation: shim 1.2s linear infinite; }
+@keyframes shim { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.edd-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.edd-row b { color: var(--ink); margin-left: auto; }
+.prep { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #FDF2F8; color: #9D174D; font-size: 13.5px; display: flex; gap: 8px; align-items: flex-start; }
+.sec-h.pink span { background: #FCE7F3; color: var(--pink); }
+@media (prefers-reduced-motion: reduce) { .shimmer i { animation: none; } }
+.ai-badge.mini { font-size: 10.5px; padding: 2px 7px 2px 5px; margin-left: 4px; vertical-align: 2px; box-shadow: none; }
