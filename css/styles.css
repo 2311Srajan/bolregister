@@ -439,3 +439,4 @@ input[type=range] { accent-color: var(--blue); width: 140px; }
 .ai-badge.mini { font-size: 10.5px; padding: 2px 7px 2px 5px; margin-left: 4px; vertical-align: 2px; box-shadow: none; }
 .ask-pill .ai-badge { display: inline-flex; flex-direction: row; width: auto; }
 .answer > p { white-space: pre-line; }
+.err-code { opacity: .55; font-size: 11px; margin-left: 4px; }
