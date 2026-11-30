@@ -135,5 +135,40 @@
     return 'attention';
   }
 
-  return { DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS, LABELS: LABELS, DISCLAIMER: DISCLAIMER, evaluate: evaluate, level: level };
+  /* ---------- Newborn schedules (MoHFW) ----------
+   * HBNC home visits: institutional delivery days 3, 7, 14, 21, 28, 42; home delivery adds day 1.
+   * UIP vaccines: birth (BCG, OPV-0, Hep-B birth dose), 6 weeks, 10 weeks, 14 weeks.
+   * The app does not record each dose separately, so vaccines show due dates; the MCP card is the record. */
+  function dnum(iso) { var p = String(iso).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 864e5; }
+  function diso(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
+  function hbncSchedule(birthIso, visitIsos, todayIso, homeDelivery) {
+    if (!birthIso) return [];
+    var b = dnum(birthIso), age = dnum(todayIso) - b;
+    var days = (homeDelivery ? [1] : []).concat([3, 7, 14, 21, 28, 42]);
+    var ages = (visitIsos || []).map(function (v) { return dnum(v) - b; });
+    return days.map(function (d, i) {
+      var end = i + 1 < days.length ? days[i + 1] - 2 : 48;   // window: one day early up to the day before the next visit
+      var done = ages.some(function (a) { return a >= d - 1 && a <= end; });
+      var st = done ? 'done' : age < d - 1 ? 'upcoming' : age <= end ? 'due' : 'missed';
+      return { day: d, date: diso(b + d), status: st };
+    });
+  }
+  var VACCINES = [
+    { key: 'birth', at: 0, en: 'At birth', hi: 'जन्म पर', doses: ['BCG', 'OPV-0', 'Hep-B birth dose'], note: ['OPV-0 only within 15 days; Hep-B within 24 hours', 'OPV-0 केवल 15 दिन तक; Hep-B 24 घंटे में'] },
+    { key: 'w6', at: 42, en: '6 weeks', hi: '6 हफ़्ते', doses: ['Pentavalent-1', 'OPV-1', 'Rotavirus-1', 'fIPV-1', 'PCV-1'] },
+    { key: 'w10', at: 70, en: '10 weeks', hi: '10 हफ़्ते', doses: ['Pentavalent-2', 'OPV-2', 'Rotavirus-2'] },
+    { key: 'w14', at: 98, en: '14 weeks', hi: '14 हफ़्ते', doses: ['Pentavalent-3', 'OPV-3', 'fIPV-2', 'Rotavirus-3', 'PCV-2'] }
+  ];
+  function vaccineSchedule(birthIso, todayIso) {
+    if (!birthIso) return [];
+    var b = dnum(birthIso), t = dnum(todayIso);
+    return VACCINES.map(function (v) { return { key: v.key, en: v.en, hi: v.hi, doses: v.doses, note: v.note, date: diso(b + v.at), inDays: b + v.at - t }; });
+  }
+  function nextVaccine(birthIso, todayIso) {
+    var l = vaccineSchedule(birthIso, todayIso).filter(function (v) { return v.inDays >= 0; });
+    return l[0] || null;
+  }
+
+  return { DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS, LABELS: LABELS, DISCLAIMER: DISCLAIMER, evaluate: evaluate, level: level,
+    hbncSchedule: hbncSchedule, vaccineSchedule: vaccineSchedule, nextVaccine: nextVaccine };
 });
