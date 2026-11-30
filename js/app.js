@@ -1256,7 +1256,7 @@
       '<p class="muted small">' + L('Auto: uses Chrome’s built-in on-device AI when the device has it (no key, nothing leaves the phone), otherwise your Gemini key if added.', 'ऑटो: डिवाइस पर Chrome का built-in AI हो तो वही (कोई key नहीं, डेटा फ़ोन से बाहर नहीं), वरना आपकी Gemini key।') + '</p>' +
       row(L('BolRegister AI server', 'BolRegister AI सर्वर'), '<span class="tag ' + (window.BolAI && window.BolAI.cfg().proxy ? 'ok">' + L('Connected — no key needed', 'जुड़ा है — key की ज़रूरत नहीं') : 'new">' + L('Not set', 'सेट नहीं')) + '</span>') +
       '<label class="f"><span>' + L('Gemini API key (optional, stays in this browser only)', 'Gemini API key (वैकल्पिक, सिर्फ़ इसी ब्राउज़र में)') + '</span><input type="password" id="aiKey" autocomplete="off" value="' + esc(a.key || '') + '" placeholder="AIza…"></label>' +
-      '<label class="f"><span>' + L('Model', 'मॉडल') + '</span><input id="aiModel" value="' + esc(a.model || 'gemini-2.5-flash') + '"></label>' +
+      '<label class="f"><span>' + L('Model', 'मॉडल') + '</span><input id="aiModel" value="' + esc(a.model || 'gemini-3.5-flash-lite') + '"></label>' +
       '<p class="muted small">' + L('Privacy: the patient’s name and phone numbers are removed before a note is sent to Gemini.', 'गोपनीयता: Gemini को भेजने से पहले मरीज़ का नाम और फ़ोन नंबर हटा दिए जाते हैं।') + '</p>' +
       '<button class="btn ghost block" data-act="aiTest">' + ic('refresh', 18) + ' ' + L('Test AI connection', 'AI कनेक्शन जांचें') + '</button></div>';
   }
