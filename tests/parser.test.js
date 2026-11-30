@@ -200,4 +200,19 @@ test('Spoken decimals ("8 point 9") and symptom variants', () => {
   assert.ok(parse('Baby of Meera, temperature 38.5').symptoms.includes('fever'));
 });
 
+
+// ---- Newborn schedules (MoHFW HBNC + UIP) ----
+test('HBNC: institutional days 3,7,14,21,28,42 with done / due / missed / upcoming', () => {
+  const h = R.hbncSchedule('2026-11-10', ['2026-11-13', '2026-11-17'], '2026-11-30');
+  assert.deepStrictEqual(h.map(x => x.day), [3, 7, 14, 21, 28, 42]);
+  assert.deepStrictEqual(h.map(x => x.status), ['done', 'done', 'missed', 'due', 'upcoming', 'upcoming']);
+  assert.strictEqual(R.hbncSchedule('2026-11-29', [], '2026-11-30', true)[0].day, 1); // home delivery adds day 1
+});
+test('UIP vaccines: birth, 6, 10, 14 weeks with correct due dates', () => {
+  const v = R.vaccineSchedule('2026-11-18', '2026-11-30');
+  assert.deepStrictEqual(v.map(x => x.date), ['2026-11-18', '2026-12-30', '2027-01-27', '2027-02-24']);
+  assert.ok(v[0].doses.includes('BCG') && v[1].doses.includes('Pentavalent-1'));
+  assert.strictEqual(R.nextVaccine('2026-11-18', '2026-11-30').key, 'w6');
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));

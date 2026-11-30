@@ -57,6 +57,7 @@
 
   /* ---------------- icons ---------------- */
   var PATHS = {
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/>',
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
@@ -106,6 +107,26 @@
     var d = fmtDate(edd(p), { day: 'numeric', month: 'short', year: 'numeric' });
     if (n < 0) return L('≈ ' + d + ' (' + (-n) + ' days past — confirm delivery status)', '≈ ' + d + ' (' + (-n) + ' दिन बीत गए — प्रसव की स्थिति पूछें)');
     return L('≈ ' + d + ' · in ' + n + ' days', '≈ ' + d + ' · ' + n + ' दिन में');
+  }
+  function hbnc(p) { return p.type === 'newborn' && p.status === 'active' ? R.hbncSchedule(p.birthDate, (p.visits || []).map(function (v) { return v.date; }), today(), p.homeDelivery) : []; }
+  function nextVax(p) { return p.type === 'newborn' && p.status === 'active' && p.birthDate ? R.nextVaccine(p.birthDate, today()) : null; }
+  function vaxText(v) { return (lang() === 'hi' ? v.hi : v.en) + ' · ' + v.doses.join(', ') + ' · ' + fmtDate(v.date) + (v.inDays === 0 ? L(' (today)', ' (आज)') : L(' (in ' + v.inDays + ' days)', ' (' + v.inDays + ' दिन में)')); }
+  function vaccinesSoon(days) {
+    return myPatients().filter(function (p) { var v = nextVax(p); return v && v.inDays <= (days || 7); })
+      .sort(function (a, b) { return nextVax(a).inDays - nextVax(b).inDays; });
+  }
+  function newbornCard(p) {
+    var hs = hbnc(p); if (!hs.length) return '';
+    var lbl = { done: L('done', 'हो गई'), due: L('due now', 'अभी करें'), missed: L('missed', 'छूट गई'), upcoming: '' };
+    var h = '<div class="card nbcare"><div class="prog-t"><span>' + L('HBNC home visits (MoHFW schedule)', 'HBNC गृह-भेंट (सरकारी शेड्यूल)') + '</span><b>' + hs.filter(function (x) { return x.status === 'done'; }).length + ' / ' + hs.length + '</b></div><div class="hb-row">' +
+      hs.map(function (x) { return '<span class="hb ' + x.status + '"><b>' + L('Day ', 'दिन ') + x.day + '</b><small>' + (lbl[x.status] || fmtDate(x.date)) + '</small></span>'; }).join('') + '</div>';
+    var vs = R.vaccineSchedule(p.birthDate, today());
+    h += '<div class="prog-t vx-t"><span>' + ic('shield', 15) + ' ' + L('Vaccines due (UIP) — confirm on the MCP card', 'टीके (UIP) — MCP कार्ड से मिलाएं') + '</span></div><div class="vx">' +
+      vs.map(function (v) {
+        var st = v.inDays > 7 ? 'later' : v.inDays >= 0 ? 'soon' : 'past';
+        return '<div class="vx-i ' + st + '"><b>' + esc(lang() === 'hi' ? v.hi : v.en) + '</b><span>' + esc(v.doses.join(', ')) + '</span><em>' + esc(fmtDate(v.date)) + (st === 'past' ? L(' · check given', ' · दिया या नहीं जांचें') : st === 'soon' ? L(' · due soon', ' · जल्द') : '') + '</em>' + (v.note && st === 'past' ? '<small>' + esc(L(v.note[0], v.note[1])) + '</small>' : '') + '</div>';
+      }).join('') + '</div></div>';
+    return h;
   }
   function deliveriesSoon(days) {
     return myPatients().filter(function (p) { var n = eddIn(p); return n != null && n <= (days || 30); })
@@ -261,7 +282,11 @@
   }
   function waBtn(p, dateIso, cls) {
     if (!dateIso) return '';
-    return '<a class="btn wa ' + (cls || '') + '" target="_blank" rel="noopener" href="' + esc(waLink(p, dateIso)) + '">' + ic('phone', 18) + ' ' + L('Send reminder on WhatsApp', 'WhatsApp पर रिमाइंडर भेजें') + '</a>';
+    var wa = waLink(p, dateIso), body = decodeURIComponent((wa.split('?text=')[1] || ''));
+    var ph = String(p.phone || '').replace(/\D/g, '');
+    var sms = 'sms:' + (ph.length === 10 ? '+91' + ph : ph) + '?&body=' + encodeURIComponent(body);
+    return '<div class="rem-row ' + (cls || '') + '"><a class="btn wa" target="_blank" rel="noopener" href="' + esc(wa) + '">' + ic('phone', 18) + ' ' + L('WhatsApp reminder', 'WhatsApp रिमाइंडर') + '</a>' +
+      '<a class="btn ghost sms" href="' + esc(sms) + '">' + ic('chat', 18) + ' ' + L('SMS (no smartphone)', 'SMS (साधारण फ़ोन)') + '</a></div>';
   }
   function statCard(href, n, text, color, icon) {
     return '<a class="stat ' + color + '" href="' + href + '"><span class="st-ic">' + ic(icon, 18) + '</span><b>' + n + '</b><span>' + esc(text) + '</span></a>';
@@ -797,6 +822,7 @@
           (edd(p) ? '<div class="edd-row">' + ic('calendar', 15) + ' <span>' + L('Expected delivery', 'संभावित प्रसव') + '</span><b>' + esc(eddText(p)) + '</b></div>' : '') +
           (eddIn(p) != null && eddIn(p) <= 30 ? '<div class="prep">' + ic('alert', 15) + ' ' + L('Birth preparedness: plan the hospital delivery, keep 108/102 ambulance number, JSY papers and a companion ready.', 'प्रसव की तैयारी: अस्पताल में प्रसव तय करें, 108/102 एम्बुलेंस नंबर, JSY कागज़ और साथ जाने वाला व्यक्ति तैयार रखें।') + '</div>' : '') + '</div>';
       }
+      if (p.type === 'newborn' && p.status === 'active') h += newbornCard(p);
       if (a) {
         h += flagsHtml(v.flags);
         if (isSup()) h += '<button class="btn ghost block" data-act="markReviewed" data-id="' + p.id + '">' + ic('check', 18) + ' ' + L('Mark as reviewed by ANM', 'ANM ने समीक्षा की — चिह्नित करें') + '</button>';
@@ -886,6 +912,7 @@
         sect(L('Today', 'आज'), b.today, 'blue', function (p) { return visitReason(p) + ' · ' + village(p); }) +
         sect(L('Next 7 days', 'अगले 7 दिन'), b.soon, 'muted', function (p) { return visitReason(p) + ' · ' + fmtDate(p.nextVisit, { weekday: 'short', day: 'numeric', month: 'short' }); }) +
         sect(L('Deliveries in next 30 days', 'अगले 30 दिन में प्रसव'), deliveriesSoon(30), 'pink', function (p) { return L('Expected ', 'संभावित ') + eddText(p); }) +
+        sect(L('Newborn vaccines due in 7 days', 'अगले 7 दिन में नवजात के टीके'), vaccinesSoon(7), 'blue', function (p) { return vaxText(nextVax(p)); }) +
         sect(L('Needs ANM attention', 'ANM का ध्यान ज़रूरी'), b.attention, 'amber', function (p) { var f = lastVisit(p).flags[0]; return (lang() === 'hi' ? f.hi : f.en).split(/[.।](?=\s|$)/)[0]; });
       if (!h || h.indexOf('sec-h') < 0) h += '<p class="empty">' + L('No reminders. Great work!', 'कोई रिमाइंडर नहीं। बहुत बढ़िया!') + '</p>';
       return shell({ title: L('Reminders', 'रिमाइंडर'), active: 'reminders' }, h);
@@ -981,6 +1008,11 @@
       var nh = (p.type === 'newborn' ? (p.motherNameHi || '') : (p.nameHi || '')).split(' ')[0];
       return (nm.length > 2 && s.indexOf(nm) >= 0) || (nh && s.indexOf(nh) >= 0);
     });
+    if (/(teek|tika|टीक|टीका|टीके|vaccin|immuni|hbnc)/.test(s)) {
+      var vl = myPatients().filter(function (p) { return nextVax(p); }).sort(function (a, b) { return nextVax(a).inDays - nextVax(b).inDays; });
+      if (!vl.length) return { text: L('No newborns with vaccines due.', 'किसी नवजात का टीका बाकी नहीं।'), items: [] };
+      return { text: vl.slice(0, 4).map(function (p) { return pname(p) + ': ' + vaxText(nextVax(p)); }).join('। ') + L('. Confirm doses on the MCP card.', '। MCP कार्ड से मिलाएं।'), items: vl };
+    }
     if (/(deliver|प्रसव|prasav|parsav|डिलीवरी|due date|\bedd\b|bachcha kab|बच्चा कब|बच्चे का जन्म|janm kab|kab hog|कब होग)/.test(s)) {
       if (hits.length && hits[0].type === 'pregnancy') {
         var hp = hits[0];
@@ -1012,8 +1044,8 @@
     }
     return null;
   }
-  var ASK_EX = [['आज किसके घर जाना है?', 'Whose house do I visit today?'], ['किस पर ध्यान देना है?', 'Who is high risk?'], ['सुनीता का पिछला बीपी?', 'Sunita’s last BP?'], ['कितनी गर्भवती महिलाएं हैं?', 'How many pregnancies?'], ['कौन सी विज़िट बाकी है?', 'Which visits are overdue?'], ['किसकी डिलीवरी पास है?', 'Whose delivery is near?'], ['पिछली विज़िट में किसे आयरन नहीं मिला?', 'Who did not get iron at the last visit?'], ['इस हफ़्ते का प्लान बनाओ', 'Plan my week']];
-  var AI_EX_FROM = 6; // examples from this index are answered by the AI
+  var ASK_EX = [['आज किसके घर जाना है?', 'Whose house do I visit today?'], ['किस पर ध्यान देना है?', 'Who is high risk?'], ['सुनीता का पिछला बीपी?', 'Sunita’s last BP?'], ['कितनी गर्भवती महिलाएं हैं?', 'How many pregnancies?'], ['कौन सी विज़िट बाकी है?', 'Which visits are overdue?'], ['किसकी डिलीवरी पास है?', 'Whose delivery is near?'], ['किस बच्चे का टीका बाकी है?', 'Which baby needs vaccines?'], ['पिछली विज़िट में किसे आयरन नहीं मिला?', 'Who did not get iron at the last visit?'], ['इस हफ़्ते का प्लान बनाओ', 'Plan my week']];
+  var AI_EX_FROM = 7; // examples from this index are answered by the AI
   V.ask = {
     render: function () {
       var a = state.askAnswer;
@@ -1059,7 +1091,13 @@
       [p.name, p.nameHi, p.husband, p.motherName, p.motherNameHi, p.village, p.villageHi].forEach(function (n) { if (n) String(n).split(/\s+/).forEach(function (w) { if (w.length > 2) names.push(w); }); });
       var v = lastVisit(p), f = [];
       if (p.type === 'pregnancy') { f.push('pregnant, month ' + (curMonths(p) || '?')); if (p.age) f.push('age ' + p.age); if (edd(p)) f.push('expected delivery ' + edd(p) + ' (in ' + eddIn(p) + ' days)'); }
-      else f.push('newborn, ' + nbDays(p) + ' days old');
+      else {
+        f.push('newborn, ' + nbDays(p) + ' days old');
+        var hs = hbnc(p), mis = hs.filter(function (x) { return x.status === 'missed'; }).map(function (x) { return x.day; }), due = hs.filter(function (x) { return x.status === 'due'; }).map(function (x) { return x.day; });
+        if (mis.length) f.push('HBNC visits missed: day ' + mis.join(', '));
+        if (due.length) f.push('HBNC visit due now: day ' + due.join(', '));
+        var nv = nextVax(p); if (nv) f.push('next vaccines ' + nv.en + ' (' + nv.doses.join(', ') + ') on ' + nv.date + ' (in ' + nv.inDays + ' days)');
+      }
       if (v) {
         var vf = [];
         if (v.bp) vf.push('BP ' + v.bp.sys + '/' + v.bp.dia);
