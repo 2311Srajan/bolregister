@@ -3,6 +3,8 @@
  * Keeps the Gemini API key on the server as a secret (GEMINI_API_KEY), never in the app or the repo.
  * Two fixed jobs only:
  *   - default: extract BolRegister visit fields from a short, already-anonymised note (max 800 characters)
+ *   - app: 'ask': answer an ASHA's question about her register, using ONLY the anonymised snapshot the app sends
+ *     (patients appear as P1, P2…, no names or phone numbers; max 6000 characters)
  *   - app: 'waitless': answer a queue question using ONLY the wait estimates the app sends (max 3500 characters)
  * Requests are accepted only from the project sites and are rate-limited.
  *
@@ -30,6 +32,14 @@ const SYS_WAITLESS = 'You are the assistant inside WAITLESS AI, an app that esti
     'Be short and practical: 1 to 3 sentences. When you give a current wait, include its likely range. Suggest the best time, or a listed alternative with a shorter wait, when it helps. ' +
     '"kal", "कल" or "tomorrow" means tomorrow: use the "best tomorrow" value. A closed place: say when it opens. ' +
     'Reply with ONLY one JSON object: {"answer": string, "place_ids": array of up to 3 ids from PLACES that the answer is about}.';
+const SYS_ASK = 'You are the assistant inside BolRegister, a register app used by an ASHA health worker in rural India. ' +
+    'You receive TODAY, REGISTER (one line per beneficiary, identified only as P1, P2, … with clinical fields) and a QUESTION. ' +
+    'Answer ONLY from REGISTER. Never invent patients, numbers or dates. Refer to patients only by their token (P3), never make up names. ' +
+    'You never diagnose or prescribe medicine; for risky readings say to get it reviewed by the ANM or refer to the PHC. ' +
+    'If the question is not about this register, say briefly that you can only help with the register. ' +
+    'Reply in the same language and script as the question: Hindi in Devanagari gets Hindi in Devanagari, Hinglish gets Hinglish, English gets English. ' +
+    'Be short and practical, at most 3 sentences or a short list, easy to hear read aloud. ' +
+    'Reply with ONLY one JSON object: {"answer": string, "ids": array of up to 8 tokens from REGISTER that the answer is about}.';
 const hits = new Map(); // best-effort per-IP limit (per worker instance)
 
 function json(obj, status, headers) {
@@ -60,8 +70,9 @@ export default {
 
     let body;
     try { body = await req.json(); } catch (e) { return json({ error: 'bad json' }, 400, cors); }
-    const waitless = body && body.app === 'waitless';
-    const text = String((body && body.text) || '').slice(0, waitless ? 3500 : 800);
+    const app = body && body.app;
+    const waitless = app === 'waitless', askJob = app === 'ask';
+    const text = String((body && body.text) || '').slice(0, waitless ? 3500 : askJob ? 6000 : 800);
     if (!text.trim()) return json({ error: 'empty text' }, 400, cors);
 
     const model = env.MODEL || 'gemini-2.5-flash';
@@ -69,9 +80,9 @@ export default {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: waitless ? SYS_WAITLESS : SYS }] },
+        systemInstruction: { parts: [{ text: waitless ? SYS_WAITLESS : askJob ? SYS_ASK : SYS }] },
         contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: { temperature: waitless ? 0.3 : 0, responseMimeType: 'application/json' }
+        generationConfig: { temperature: waitless ? 0.3 : askJob ? 0.2 : 0, responseMimeType: 'application/json' }
       })
     });
     if (!r.ok) return json({ error: 'gemini error ' + r.status }, 502, cors);

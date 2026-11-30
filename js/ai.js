@@ -10,6 +10,7 @@
  *   3. BolRegister AI proxy (proxy/worker.js on Cloudflare) — the key lives on the server as a secret,
  *      so evaluators get the AI cross-check with no key at all. URL set in js/config.js (not a secret).
  * In every cloud case the patient's name and phone numbers are removed before the note leaves the device.
+ * If an engine fails, the next one is tried automatically.
  * No engine → app works exactly as before (rules only).
  */
 (function (root) {
@@ -37,36 +38,42 @@
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms); })]);
   }
+  var LM_LANG = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
   function builtinAvailable() {
     try {
       if (!('LanguageModel' in root) || !root.LanguageModel.availability) return Promise.resolve(false);
-      return root.LanguageModel.availability().then(function (a) { return a === 'available'; }).catch(function () { return false; });
+      return root.LanguageModel.availability(LM_LANG).then(function (a) { return a === 'available'; }).catch(function () { return false; });
     } catch (e) { return Promise.resolve(false); }
   }
-  function viaBuiltin(text) {
-    return root.LanguageModel.create({ initialPrompts: [{ role: 'system', content: SYS }] }).then(function (s) {
-      return s.prompt(text).then(function (out) { try { s.destroy(); } catch (e) { } return out; });
+  function viaBuiltin(text, sys) {
+    var opts = { initialPrompts: [{ role: 'system', content: sys || SYS }] };
+    opts.expectedInputs = LM_LANG.expectedInputs; opts.expectedOutputs = LM_LANG.expectedOutputs;
+    return root.LanguageModel.create(opts).then(function (s) {
+      return s.prompt(text).then(function (out) { try { s.destroy(); } catch (e) { } return out; },
+        function (err) { try { s.destroy(); } catch (e) { } throw err; });
     });
   }
-  function viaGemini(text, c) {
+  function viaGemini(text, c, sys, temp) {
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(c.model) + ':generateContent';
     return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYS }] },
+        systemInstruction: { parts: [{ text: sys || SYS }] },
         contents: [{ role: 'user', parts: [{ text: text }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json' }
+        generationConfig: { temperature: temp || 0, responseMimeType: 'application/json' }
       })
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(function (j) {
-      return ((j.candidates || [])[0] || {}).content.parts.map(function (p) { return p.text || ''; }).join('');
+      var cand = (j.candidates || [])[0] || {};
+      return ((cand.content || {}).parts || []).map(function (p) { return p.text || ''; }).join('');
     });
   }
-  function viaProxy(text, c) {
-    return fetch(c.proxy, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+  function viaProxy(text, c, app) {
+    var body = { text: text }; if (app) body.app = app;
+    return fetch(c.proxy, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) { return j.text || ''; });
   }
@@ -82,34 +89,96 @@
       symptoms: (o.symptoms || []).filter(function (k) { return SYMPTOMS.indexOf(k) >= 0; })
     };
   }
-  function parseJSON(t) { var m = String(t || '').match(/\{[\s\S]*\}/); return m ? clean(JSON.parse(m[0])) : null; }
+  function rawJSON(t) { var m = String(t || '').match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null; }
+  function parseJSON(t) { return clean(rawJSON(t)); }
 
-  function engine() {
+  /* Ordered list of engines to try. If one fails (e.g. Chrome AI reports "available" but its service
+     is not running, or the proxy is rate-limited) the next one is tried, so one broken engine never
+     switches the AI check off. */
+  function engines() {
     var c = cfg();
-    if (c.mode === 'off') return Promise.resolve(null);
-    if (c.mode === 'gemini') return Promise.resolve(c.key ? 'gemini' : (c.proxy ? 'proxy' : null));
-    return builtinAvailable().then(function (ok) { return ok ? 'builtin' : (c.key ? 'gemini' : (c.proxy ? 'proxy' : null)); });
+    if (c.mode === 'off') return Promise.resolve([]);
+    var cloud = [];
+    if (c.key) cloud.push('gemini');
+    if (c.proxy) cloud.push('proxy');
+    if (c.mode === 'gemini') return Promise.resolve(cloud);
+    return builtinAvailable().then(function (ok) { return (ok ? ['builtin'] : []).concat(cloud); });
+  }
+  function engine() { return engines().then(function (l) { return l[0] || null; }); }
+
+  function run(e, text, sys, app, temp) {
+    var c = cfg();
+    if (e === 'builtin') return withTimeout(viaBuiltin(text, sys), 20000);
+    if (e === 'proxy') return withTimeout(viaProxy(text, c, app), 15000);
+    return withTimeout(viaGemini(text, c, sys, temp), 15000);
+  }
+  /* Try each engine in turn; resolve with the first output that `accept` turns into a value. */
+  function firstWorking(list, text, sys, app, temp, accept) {
+    var i = 0, lastErr = null;
+    function next() {
+      if (i >= list.length) { var err = lastErr || new Error('no engine'); err.tried = list; throw err; }
+      var e = list[i++];
+      return run(e, text, sys, app, temp).then(function (raw) {
+        var v = accept(raw);
+        if (v == null) throw new Error('bad format');
+        return { engine: e, data: v };
+      }).catch(function (err) { lastErr = err; return next(); });
+    }
+    return Promise.resolve().then(next);
   }
 
-  /* Remove the patient's name and any phone-like numbers before text leaves the device. */
+  function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  /* Remove the patient's name (any case, Hindi or English), family names, villages and any
+     phone-like numbers before text leaves the device. */
   function redact(text, names) {
     var t = String(text || '');
-    (names || []).forEach(function (n) {
-      if (!n || n.length < 2) return;
-      t = t.split(n).join('PATIENT');
-      var cap = n.charAt(0).toUpperCase() + n.slice(1); t = t.split(cap).join('PATIENT');
+    var list = (names || []).filter(function (n) { return n && String(n).trim().length >= 2; })
+      .map(function (n) { return String(n).trim(); })
+      .sort(function (a, b) { return b.length - a.length; });
+    list.forEach(function (n) {
+      var latin = /^[A-Za-z]/.test(n);
+      var re = latin ? new RegExp('\\b' + escRe(n) + '\\b', 'gi') : new RegExp(escRe(n), 'g');
+      t = t.replace(re, 'PATIENT');
     });
-    return t.replace(/\b\d{10,}\b/g, '[number]');
+    return t.replace(/(\+?91[\s-]?)?\b\d[\d\s-]{8,}\d\b/g, function (m) { return m.replace(/\D/g, '').length >= 10 ? '[number]' : m; });
   }
 
   function extract(text, names) {
-    return engine().then(function (e) {
-      if (!e) return { engine: null };
-      var c = cfg(), safe = redact(text, names);
-      var run = e === 'builtin' ? withTimeout(viaBuiltin(safe), 15000) : e === 'proxy' ? withTimeout(viaProxy(safe, c), 12000) : withTimeout(viaGemini(safe, c), 12000);
-      return run.then(function (raw) { return { engine: e, data: parseJSON(raw) }; });
+    return engines().then(function (list) {
+      if (!list.length) return { engine: null };
+      var safe = redact(text, names);
+      return firstWorking(list, safe, SYS, null, 0, parseJSON).catch(function (err) {
+        return { engine: (err.tried || list)[0], data: null, error: err.message };
+      });
     });
   }
 
-  root.BolAI = { extract: extract, engine: engine, redact: redact, cfg: cfg, SYS: SYS };
+  /* ---------- Ask the register (AI) ----------
+   * The app sends an anonymised snapshot: patients appear only as P1, P2… with clinical fields;
+   * no names, phone numbers, husbands or villages. The AI answers using those tokens and the app
+   * swaps the real names back in on the phone. */
+  var SYS_ASK = 'You are the assistant inside BolRegister, a register app used by an ASHA health worker in rural India. ' +
+    'You receive TODAY, REGISTER (one line per beneficiary, identified only as P1, P2, … with clinical fields) and a QUESTION. ' +
+    'Answer ONLY from REGISTER. Never invent patients, numbers or dates. Refer to patients only by their token (P3), never make up names. ' +
+    'You never diagnose or prescribe medicine; for risky readings say to get it reviewed by the ANM or refer to the PHC. ' +
+    'If the question is not about this register, say briefly that you can only help with the register. ' +
+    'Reply in the same language and script as the question: Hindi in Devanagari gets Hindi in Devanagari, Hinglish gets Hinglish, English gets English. ' +
+    'Be short and practical, at most 3 sentences or a short list, easy to hear read aloud. ' +
+    'Reply with ONLY one JSON object: {"answer": string, "ids": array of up to 8 tokens from REGISTER that the answer is about}.';
+
+  function cleanAsk(o) {
+    if (!o || typeof o.answer !== 'string' || !o.answer.trim()) return null;
+    return { answer: o.answer.trim().slice(0, 900), ids: (Array.isArray(o.ids) ? o.ids : []).map(String).filter(function (x) { return /^P\d+$/.test(x); }).slice(0, 8) };
+  }
+  function ask(question, registerText, todayLabel, names) {
+    var q = redact(question, names).slice(0, 300);
+    var payload = 'TODAY: ' + todayLabel + '\nREGISTER:\n' + registerText + '\nQUESTION: ' + q;
+    return engines().then(function (list) {
+      if (!list.length) return { engine: null };
+      return firstWorking(list, payload, SYS_ASK, 'ask', 0.2, function (raw) { return cleanAsk(rawJSON(raw)); })
+        .catch(function (err) { return { engine: (err.tried || list)[0], data: null, error: err.message }; });
+    });
+  }
+
+  root.BolAI = { extract: extract, ask: ask, engine: engine, engines: engines, redact: redact, cfg: cfg, SYS: SYS, SYS_ASK: SYS_ASK };
 })(typeof self !== 'undefined' ? self : this);

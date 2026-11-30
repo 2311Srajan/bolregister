@@ -162,4 +162,27 @@ test('BP spoken in Hindi words: "एक सौ तीस बटा नब्ब�
   assert.strictEqual(r.nextVisitDays, 14);
 });
 
+
+// ---- AI privacy layer (js/ai.js) ----
+global.self = global.self || global;
+require('../js/ai.js');
+const AI = global.self.BolAI;
+
+test('AI privacy: names (any case, Hindi or English) and phone numbers are removed', () => {
+  const out = AI.redact('sunita SUNITA Sunita, सुनीता ठीक है, phone 98765 43210, +91-9876543210', ['Sunita', 'सुनीता']);
+  assert.ok(!/sunita/i.test(out) && !out.includes('सुनीता'), out);
+  assert.ok(!/98765|9876543210/.test(out), out);
+});
+
+test('AI privacy: clinical numbers are NOT redacted (BP 130 90, Hb 10.5, 2 hafte)', () => {
+  const out = AI.redact('Sunita BP 130 90 2 hafte, Hb 10.5, 2400 gram', ['Sunita']);
+  assert.ok(out.includes('130 90 2') && out.includes('10.5') && out.includes('2400'), out);
+});
+
+test('AI ask prompt forbids names, diagnosis and invented data', () => {
+  assert.ok(/only by their token/i.test(AI.SYS_ASK));
+  assert.ok(/never diagnose/i.test(AI.SYS_ASK));
+  assert.ok(/Never invent/i.test(AI.SYS_ASK));
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));

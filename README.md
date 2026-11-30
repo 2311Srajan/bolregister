@@ -33,11 +33,15 @@ India has ~10 lakh ASHA & Anganwadi workers. After every home visit they fill pa
 | Hindi + English | Full UI in both languages with a one-tap switch. Voice input language can be set separately |
 | **RCH / ANMOL-ready** | Records are kept in RCH-aligned fields (RCH ID, ANC/HBNC visit, BP, Hb, IFA/Td, danger signs, high-risk flag, next due date). The app checks them, shows what needs fixing and exports an upload file. The ANM marks records as uploaded. *Sandbox: a live push to the RCH portal / ANMOL needs state NHM API credentials, planned for the pilot. BolRegister adds to RCH and does not replace it.* |
 | Ask by voice | Ask the register a question and hear the answer aloud: “आज किसके घर जाना है?”, “किस पर ध्यान देना है?”, “सुनीता का पिछला बीपी?” |
+| ✨ **AI register assistant** | Any free-form question (“इस हफ़्ते का प्लान बनाओ”, “who didn't get iron last visit?”) goes to AI when the on-device answers don't cover it. **Privacy by design:** the app sends only an anonymised snapshot, where every patient is `P1, P2…` with clinical fields. Names, husbands, villages and phone numbers never leave the phone; the app swaps names back in locally. Answers come in the language of the question and are read aloud |
+| ✨ **AI visit plan** | Dashboard “Today's brief”: an instant on-device summary (visits due, ANM review, deliveries in 30 days) plus a one-tap AI plan for who to visit first and why |
+| Expected delivery (EDD) | Estimated delivery date on every pregnancy, a **“Deliveries in next 30 days”** reminder list, birth-preparedness prompt (hospital, 108/102, JSY), and voice questions like “सुनीता की डिलीवरी कब है?” |
+| Resilient AI | Engines are tried in order (Chrome on-device AI → own key → BolRegister proxy). If one fails, the next is used, and with none the app keeps working fully offline |
 | Reach the family | One-tap **WhatsApp reminder** in Hindi to the beneficiary's number |
 | Fits today's system | **Printable monthly register** (paper format, A4, Save-as-PDF) generated from the voice records, so the ASHA can still submit paper while the system shifts to digital |
 | Easy to evaluate | **One-tap demo login** ("Try as ASHA / ANM") and a 60-second guided tour |
 | Fallback | No speech support or no internet? Use the text box plus 5 demo sentences, clearly labelled *demo / text fallback* |
-| Privacy & security | Data stays on device (localStorage), no server, **no API keys**. PIN stored as salted SHA-256, 5 wrong tries = 30 s lock, auto-lock after 5 min, role-based access, masked phone numbers, audit log |
+| Privacy & security | Data stays on device (localStorage), no server, **no API keys in the app**. Text sent to AI is redacted (names in any case/script, phone numbers) and this is covered by tests. PIN stored as salted SHA-256, 5 wrong tries = 30 s lock, auto-lock after 5 min, role-based access, masked phone numbers, audit log |
 
 ## Run it with one command (Docker)
 ```bash
@@ -54,14 +58,14 @@ python3 -m http.server 8000     # or: npx serve .
 ```
 Demo PINs: **Kamla (ASHA) 1234**, **Radha (ASHA) 2345**, **Meena (ANM supervisor) 9999**.
 
-> Live voice needs Chrome/Edge over **https or localhost**, plus mic permission. Chrome's speech service needs internet. Everything else works offline (it's a PWA).
+> Live voice needs Chrome/Edge over **https or localhost**, plus mic permission. Chrome's speech service needs internet. Everything else works offline (it's a PWA, installable on Android with proper icons).
 
 ### Deploy a live link (GitHub Pages, ~2 minutes)
 Repo → **Settings → Pages → Deploy from branch → `main` / root** → open `https://2311srajan.github.io/bolregister/`.
 
 ### Tests
 ```bash
-node tests/parser.test.js   # 17 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules
+node tests/parser.test.js   # 22 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules, AI privacy
 ```
 
 ## Pitch deck
@@ -69,10 +73,10 @@ node tests/parser.test.js   # 17 tests: Hindi, Hinglish, English, negation, newb
 
 ## Architecture
 ```
-index.html            app shell (PWA)
+index.html            app shell (PWA, installable on Android with proper icons)
 css/styles.css        mobile-first UI: soft blue/white, 48px+ touch targets
 js/parser.js          voice-note → structured record (+ uncertainty per field)
-js/ai.js              optional AI cross-check (Chrome built-in AI / Gemini BYO key / AI proxy)
+js/ai.js              AI cross-check + AI register assistant (Chrome built-in AI / Gemini BYO key / AI proxy), redaction, engine fallback
 js/config.js          public config (AI proxy URL, no secrets)
 proxy/worker.js       Cloudflare Worker: holds the Gemini key as a secret
 js/rules.js           configurable clinical alert rules (flag & refer only)
@@ -86,6 +90,7 @@ Why on-device extraction first, with AI as a cross-check? It runs offline in vil
 ## Safety
 - AI never diagnoses or prescribes. Alerts say *"get it reviewed by the ANM / refer to PHC"* and every alert carries a disclaimer.
 - Uncertain extractions (new name, fuzzy match, BP without the word "BP", unit conversions, suggested dates) **block saving** until a person confirms them.
+- The AI assistant sees only anonymised tokens, is told never to diagnose or invent data, and every AI answer is labelled as a suggestion to check.
 - All demo patients are fictional.
 
 ## Roadmap
