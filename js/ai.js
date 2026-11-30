@@ -118,7 +118,10 @@
     function next() {
       if (i >= list.length) { var err = lastErr || new Error('no engine'); err.tried = list; throw err; }
       var e = list[i++];
-      return run(e, text, sys, app, temp).then(function (raw) {
+      return run(e, text, sys, app, temp).catch(function (err) {
+        if (/HTTP (429|5\d\d)|timeout/.test(err.message) && e !== 'builtin') return new Promise(function (r) { setTimeout(r, 1200); }).then(function () { return run(e, text, sys, app, temp); });
+        throw err;
+      }).then(function (raw) {
         var v = accept(raw);
         if (v == null) throw new Error('bad format');
         return { engine: e, data: v };
@@ -164,18 +167,38 @@
     'If the question is not about this register, say briefly that you can only help with the register. ' +
     'Reply in the same language and script as the question: Hindi in Devanagari gets Hindi in Devanagari, Hinglish gets Hinglish, English gets English. ' +
     'Be short and practical, at most 3 sentences or a short list, easy to hear read aloud. ' +
-    'Reply with ONLY one JSON object: {"answer": string, "ids": array of up to 8 tokens from REGISTER that the answer is about}.';
+    'Reply with ONLY one JSON object: {"answer": one plain string (use line breaks for a list), "ids": array of up to 8 tokens from REGISTER that the answer is about}.';
 
-  function cleanAsk(o) {
-    if (!o || typeof o.answer !== 'string' || !o.answer.trim()) return null;
-    return { answer: o.answer.trim().slice(0, 900), ids: (Array.isArray(o.ids) ? o.ids : []).map(String).filter(function (x) { return /^P\d+$/.test(x); }).slice(0, 8) };
+  /* Models sometimes return the answer as a list (plans) or nested object; accept all of them. */
+  function toText(a) {
+    if (a == null) return '';
+    if (typeof a === 'string') return a;
+    if (Array.isArray(a)) return a.map(function (x) { var t = toText(x).trim(); return t ? '• ' + t.replace(/^[•\-*]\s*/, '') : ''; }).filter(Boolean).join('\n');
+    if (typeof a === 'object') return Object.keys(a).map(function (k) { return toText(a[k]); }).filter(Boolean).join('\n');
+    return String(a);
+  }
+  function cleanAsk(o, raw) {
+    if (Array.isArray(o)) o = o[0];
+    var ans = o && typeof o === 'object' ? toText(o.answer != null ? o.answer : (o.text != null ? o.text : o.response)) : '';
+    if (!ans.trim() && raw && !/^\s*[\[{]/.test(raw)) ans = String(raw); // plain-text reply
+    if (!ans.trim()) return null;
+    var ids = o && (o.ids || o.place_ids || o.patients);
+    ids = (Array.isArray(ids) ? ids : []).map(String).filter(function (x) { return /^P\d+$/.test(x); });
+    if (!ids.length) ids = (ans.match(/\bP\d+\b/g) || []);
+    return { answer: ans.trim().slice(0, 1200), ids: ids.slice(0, 8) };
+  }
+  function rawAny(t) {
+    t = String(t || '').replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '');
+    try { return JSON.parse(t); } catch (e) { }
+    var m = t.match(/[\[{][\s\S]*[\]}]/); if (m) { try { return JSON.parse(m[0]); } catch (e) { } }
+    return null;
   }
   function ask(question, registerText, todayLabel, names) {
     var q = redact(question, names).slice(0, 300);
     var payload = 'TODAY: ' + todayLabel + '\nREGISTER:\n' + registerText + '\nQUESTION: ' + q;
     return engines().then(function (list) {
       if (!list.length) return { engine: null };
-      return firstWorking(list, payload, SYS_ASK, 'ask', 0.2, function (raw) { return cleanAsk(rawJSON(raw)); })
+      return firstWorking(list, payload, SYS_ASK, 'ask', 0.2, function (raw) { return cleanAsk(rawAny(raw), raw); })
         .catch(function (err) { return { engine: (err.tried || list)[0], data: null, error: err.message }; });
     });
   }
