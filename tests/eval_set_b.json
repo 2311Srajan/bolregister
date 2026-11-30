@@ -1,0 +1,30 @@
+{
+  "_about": "Fresh held-out set B, written after the parser fixes and run once without any further change. 24 notes. Today = 2026-11-30.",
+  "today": "2026-11-30",
+  "cases": [
+    {"text": "सुनीता कुमारी, छह महीने, बीपी 126 बटा 84, वजन 54 किलो, कैल्शियम दिया, अगली जांच 10 दिन बाद", "expect": {"patientId": "p1", "monthsPregnant": 6, "bp": [126, 84], "weight": 54, "actions": ["calcium"], "nextVisitDays": 10}},
+    {"text": "रेखा देवी का बीपी 152 बटा 102, पैरों में सूजन, पीएचसी रेफर", "expect": {"patientId": "p2", "bp": [152, 102], "symptoms": ["swelling"], "actions": ["referral"]}},
+    {"text": "पूजा यादव, हीमोग्लोबिन 7.9, आयरन की गोलियां, 15 दिन बाद", "expect": {"patientId": "p3", "hb": 7.9, "actions": ["ifa"], "nextVisitDays": 15}},
+    {"text": "गीता वर्मा, सांस फूल रही है, पेट में दर्द, रेफर किया", "expect": {"patientId": "p8", "symptoms": ["breathless", "abdominal_pain"], "actions": ["referral"]}},
+    {"text": "मीरा का शिशु, वजन 2600 ग्राम, बुखार नहीं है, अगली विज़िट 3 दिन बाद", "expect": {"patientId": "p6", "weight": 2.6, "symptoms": [], "nextVisitDays": 3}},
+    {"text": "लक्ष्मी अहिरवार, आठ महीने की गर्भवती, बीपी 118 बटा 76, सब ठीक", "expect": {"patientId": "p7", "monthsPregnant": 8, "bp": [118, 76], "symptoms": []}},
+    {"text": "Anita Bai 6 mahine, bp 134 by 88, sar dard hai, ANM ko dikhana", "expect": {"patientId": "p4", "monthsPregnant": 6, "bp": [134, 88], "symptoms": ["headache"]}},
+    {"text": "Kavita Patel ka Hb 10.1, iron di, 2 hafte baad", "expect": {"patientId": "p5", "hb": 10.1, "actions": ["ifa"], "nextVisitDays": 14}},
+    {"text": "Sarita ke bacche ko bukhar 102 F, refer kiya", "expect": {"patientId": "p9", "temp": 38.9, "symptoms": ["fever"], "actions": ["referral"]}},
+    {"text": "Rekha devi 9 mahine, bp 138 by 92, delivery ke liye hospital ki salah di, 2 din baad", "expect": {"patientId": "p2", "monthsPregnant": 9, "bp": [138, 92], "actions": ["counselling"], "nextVisitDays": 2}},
+    {"text": "Geeta 7 mahine pregnant, vajan 61 kilo, calcium aur iron, agle mahine", "expect": {"patientId": "p8", "monthsPregnant": 7, "weight": 61, "actions": ["calcium", "ifa"], "nextVisitDays": 30}},
+    {"text": "Meera ka shishu 14 din ka, doodh theek pee raha, stanpan ki salah", "expect": {"patientId": "p6", "newbornAgeDays": 14, "symptoms": [], "actions": ["breastfeeding", "counselling"]}},
+    {"text": "Sunita Kumari, 7 months, haemoglobin 11.4, BP 122/78, next visit after 2 weeks", "expect": {"patientId": "p1", "monthsPregnant": 7, "hb": 11.4, "bp": [122, 78], "nextVisitDays": 14}},
+    {"text": "Pooja Yadav, 4 months pregnant, vomiting, gave ORS, review in 3 days", "expect": {"patientId": "p3", "monthsPregnant": 4, "symptoms": ["vomiting"], "actions": ["ors"], "nextVisitDays": 3}},
+    {"text": "Baby of Sarita, 6 days old, weight 2.2 kg, jaundice seen, referred to PHC", "expect": {"patientId": "p9", "newbornAgeDays": 6, "weight": 2.2, "symptoms": ["jaundice"], "actions": ["referral"]}},
+    {"text": "Lakshmi Ahirwar, 8 months, BP 142/96, headache, referred", "expect": {"patientId": "p7", "monthsPregnant": 8, "bp": [142, 96], "symptoms": ["headache"], "actions": ["referral"]}},
+    {"text": "Kavita Patel, 3 months, weight 49 kg, TT given, next visit in one month", "expect": {"patientId": "p5", "monthsPregnant": 3, "weight": 49, "actions": ["td"], "nextVisitDays": 30}},
+    {"text": "Anita Bai, 6 months pregnant, no bleeding, no headache, calcium given", "expect": {"patientId": "p4", "monthsPregnant": 6, "symptoms": [], "actions": ["calcium"]}},
+    {"text": "achha to geeta verma ka bp dekha 128 by 86 aaya, iron de diya", "expect": {"patientId": "p8", "bp": [128, 86], "actions": ["ifa"]}},
+    {"text": "सुनीता का BP 124/80, iron दी, अगली विज़िट 2 हफ्ते", "expect": {"patientId": "p1", "bp": [124, 80], "actions": ["ifa"], "nextVisitDays": 14}},
+    {"text": "pooja hb 9 point 4, calcium diya, 10 din baad", "expect": {"patientId": "p3", "hb": 9.4, "actions": ["calcium"], "nextVisitDays": 10}},
+    {"text": "Sarita ka baccha thanda hai aur peeliya bhi, turant refer", "expect": {"patientId": "p9", "symptoms": ["cold_baby", "jaundice"], "actions": ["referral"]}},
+    {"text": "रेखा को खून आ रहा है और धुंधला दिख रहा है, तुरंत रेफर", "expect": {"patientId": "p2", "symptoms": ["bleeding", "blurred_vision"], "actions": ["referral"]}},
+    {"text": "Lakshmi 8 mahine, bacche ki harkat kam, PHC bheja", "expect": {"patientId": "p7", "monthsPregnant": 8, "symptoms": ["reduced_movement"], "actions": ["referral"]}}
+  ]
+}

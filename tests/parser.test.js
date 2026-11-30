@@ -185,4 +185,19 @@ test('AI ask prompt forbids names, diagnosis and invented data', () => {
   assert.ok(/Never invent/i.test(AI.SYS_ASK));
 });
 
+
+// ---- Regression tests for gaps found by tests/eval.js ----
+test('Tomorrow without the word "visit" ("see again tomorrow", "कल फिर देखना")', () => {
+  assert.strictEqual(parse('Rekha, 8 months, referred to PHC, see again tomorrow').nextVisitDays, 1);
+  assert.strictEqual(parse('रेखा देवी आठ महीने, कल फिर देखना है').nextVisitDays, 1);
+  assert.strictEqual(parse('Rekha ka kal BP check kiya tha 120/80').nextVisitDays, null); // "kal" = yesterday here
+});
+test('Spoken decimals ("8 point 9") and symptom variants', () => {
+  assert.strictEqual(parse('Rekha hb 8 point 9').hb, 8.9);
+  assert.ok(parse('Meera ka baccha, peeliya dikh raha hai').symptoms.includes('jaundice'));
+  assert.ok(parse('Rekha, reduced fetal movement').symptoms.includes('reduced_movement'));
+  assert.ok(parse('Meera ka baccha doodh nahi le raha').symptoms.includes('not_feeding'));
+  assert.ok(parse('Baby of Meera, temperature 38.5').symptoms.includes('fever'));
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));
