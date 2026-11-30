@@ -1083,7 +1083,7 @@
     var day = P.util.parseISO(today()).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return window.BolAI.ask(q, snap.text, day + ' (' + today() + ')', snap.names).then(function (r) {
       if (!r || !r.engine) return { text: L('AI is not available on this device right now. Try: “Whose house today?” or a patient’s name.', 'अभी इस डिवाइस पर AI उपलब्ध नहीं। ऐसे पूछें: “आज किसके घर जाना है?” या मरीज़ का नाम बोलें।'), items: [] };
-      if (!r.data) return { text: L('Could not reach the AI just now. The register still works offline — try: “Whose house today?”', 'अभी AI से जुड़ नहीं पाए। रजिस्टर ऑफ़लाइन चालू है — पूछें: “आज किसके घर जाना है?”'), items: [] };
+      if (!r.data) { try { console.warn('BolRegister AI ask failed:', r.error); } catch (e) { } return { text: L('Could not reach the AI just now. The register still works offline — try: “Whose house today?”', 'अभी AI से जुड़ नहीं पाए। रजिस्टर ऑफ़लाइन चालू है — पूछें: “आज किसके घर जाना है?”') + (r.error ? ' (' + r.error + ')' : ''), items: [] }; }
       var text = r.data.answer.replace(/\bP(\d+)\b/g, function (m) { return snap.map[m] ? pname(snap.map[m]) : m; });
       var items = []; r.data.ids.forEach(function (id) { if (snap.map[id] && items.indexOf(snap.map[id]) < 0) items.push(snap.map[id]); });
       return { text: text, items: items, ai: r.engine };
