@@ -74,7 +74,10 @@
   function viaProxy(text, c, app) {
     var body = { text: text }; if (app) body.app = app;
     return fetch(c.proxy, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (r) {
+        if (r.ok) return r.json();
+        return r.text().then(function (b) { var m = ''; try { m = JSON.parse(b).error || ''; } catch (e) { } throw new Error('HTTP ' + r.status + (m ? ' ' + m : '')); });
+      })
       .then(function (j) { return j.text || ''; });
   }
   function clean(o) {

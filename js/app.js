@@ -908,7 +908,7 @@
         '<p>' + esc(localBrief()) + '</p>' +
         (br && br.loading ? '<div class="shimmer"><i></i><i></i><i style="width:55%"></i></div>' :
           br && br.ai ? '<div class="ai-plan">' + aiBadge(br.ai) + '<p>' + esc(br.text) + '</p><p class="ai-note">' + ic('shield', 12) + ' ' + L('AI saw only P1, P2… — no names. A suggestion, not a medical decision.', 'AI ने सिर्फ़ P1, P2… देखा — नाम नहीं। यह सुझाव है, चिकित्सा निर्णय नहीं।') + '</p></div>' :
-          (br && br.failed ? '<p class="ai-note warn">' + esc(br.text || L('AI not reachable right now.', 'अभी AI से जुड़ नहीं पाए।')) + '</p>' : '') +
+          (br && br.failed ? '<p class="ai-note warn" title="' + esc(br.err || '') + '">' + esc(br.text || L('AI not reachable right now.', 'अभी AI से जुड़ नहीं पाए।')) + '</p>' : '') +
           '<button class="btn ai-btn block" data-act="aiBrief">' + ic('spark', 18) + ' ' + L('Make my AI visit plan', 'AI से मेरा विज़िट प्लान बनवाएं') + '</button>') + '</div>';
       var h = '<p class="dash-sub">' + (isSup() ? L('All ASHAs under you', 'आपके अंतर्गत सभी आशा') : L('Your register', 'आपका रजिस्टर')) + ' · ' + esc(fmtDate(t, { day: 'numeric', month: 'long', year: 'numeric' })) + '</p>' +
         briefH + '<div class="kpis">' +
@@ -1023,7 +1023,7 @@
         '<form id="askForm" class="ask-form"><input id="askQ" value="' + esc(state.askQ || '') + '" placeholder="' + esc(L('Or type a question…', 'या सवाल लिखें…')) + '" autocomplete="off"><button class="btn primary" type="submit">' + L('Ask', 'पूछें') + '</button></form>' +
         '<div class="chips ask-ex">' + ASK_EX.map(function (x, i) { return '<button class="tchip' + (i >= AI_EX_FROM ? ' ai' : '') + '" data-act="askEx" data-i="' + i + '">' + (i >= AI_EX_FROM ? ic('spark', 13) + ' ' : '') + esc(lang() === 'hi' ? x[0] : x[1]) + '</button>'; }).join('') + '</div>';
       if (a && a.loading) h += aiLoadingCard(L('Thinking over your register…', 'आपके रजिस्टर पर सोच रहे हैं…'));
-      else if (a) h += '<div class="card answer' + (a.ai ? ' ai-card' : '') + '"><div class="card-h"><h3>' + (a.ai ? aiBadge(a.ai) : ic('speaker', 18) + ' ' + L('Answer', 'जवाब')) + '</h3><button class="link small" data-act="askSpeak">' + ic('speaker', 14) + ' ' + L('Play again', 'फिर सुनें') + '</button></div><p>' + esc(a.text) + '</p>' + (a.items.length ? '<div class="list">' + a.items.slice(0, 8).map(function (p) { return pRow(p); }).join('') + '</div>' : '') + (a.ai ? '<p class="ai-note">' + ic('shield', 12) + ' ' + L('Names never left this phone — the AI saw only P1, P2… Check before acting.', 'नाम इस फ़ोन से बाहर नहीं गए — AI ने सिर्फ़ P1, P2… देखा। काम से पहले जांच लें।') + '</p>' : '') + '</div>';
+      else if (a) h += '<div class="card answer' + (a.ai ? ' ai-card' : '') + '"><div class="card-h"><h3>' + (a.ai ? aiBadge(a.ai) : a.offline ? ic('shield', 18) + ' ' + L('On-device answer', 'फ़ोन पर बना जवाब') : ic('speaker', 18) + ' ' + L('Answer', 'जवाब')) + '</h3><button class="link small" data-act="askSpeak">' + ic('speaker', 14) + ' ' + L('Play again', 'फिर सुनें') + '</button></div><p>' + esc(a.text) + '</p>' + (a.items.length ? '<div class="list">' + a.items.slice(0, 8).map(function (p) { return pRow(p); }).join('') + '</div>' : '') + (a.offline ? '<p class="ai-note" title="' + esc(a.err) + '">' + ic('alert', 12) + ' ' + L('AI is busy right now, so this answer comes from your register on the phone.', 'AI अभी व्यस्त है, इसलिए यह जवाब फ़ोन के रजिस्टर से है।') + (a.err ? ' <small class="err-code">' + esc(a.err) + '</small>' : '') + '</p>' : '') + (a.ai ? '<p class="ai-note">' + ic('shield', 12) + ' ' + L('Names never left this phone — the AI saw only P1, P2… Check before acting.', 'नाम इस फ़ोन से बाहर नहीं गए — AI ने सिर्फ़ P1, P2… देखा। काम से पहले जांच लें।') + '</p>' : '') + '</div>';
       h += '</div>';
       return shell({ title: L('Ask by voice', 'बोलकर पूछें'), back: true, nav: false }, h);
     },
@@ -1083,7 +1083,12 @@
     var day = P.util.parseISO(today()).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return window.BolAI.ask(q, snap.text, day + ' (' + today() + ')', snap.names).then(function (r) {
       if (!r || !r.engine) return { text: L('AI is not available on this device right now. Try: “Whose house today?” or a patient’s name.', 'अभी इस डिवाइस पर AI उपलब्ध नहीं। ऐसे पूछें: “आज किसके घर जाना है?” या मरीज़ का नाम बोलें।'), items: [] };
-      if (!r.data) { try { console.warn('BolRegister AI ask failed:', r.error); } catch (e) { } return { text: L('Could not reach the AI just now. The register still works offline — try: “Whose house today?”', 'अभी AI से जुड़ नहीं पाए। रजिस्टर ऑफ़लाइन चालू है — पूछें: “आज किसके घर जाना है?”') + (r.error ? ' (' + r.error + ')' : ''), items: [] }; }
+      if (!r.data) {
+        try { console.warn('BolRegister AI ask failed:', r.error); } catch (e) { }
+        // Never leave the worker empty-handed: answer from the phone's own register.
+        var b = reminderBuckets(), items = b.overdue.concat(b.today, b.attention).filter(function (p, i, a) { return a.indexOf(p) === i; });
+        return { text: localBrief(), items: items, offline: true, err: r.error || '' };
+      }
       var text = r.data.answer.replace(/\bP(\d+)\b/g, function (m) { return snap.map[m] ? pname(snap.map[m]) : m; });
       var items = []; r.data.ids.forEach(function (id) { if (snap.map[id] && items.indexOf(snap.map[id]) < 0) items.push(snap.map[id]); });
       return { text: text, items: items, ai: r.engine };
@@ -1298,7 +1303,7 @@
       var token = {}; state.brief = { loading: true, token: token }; rerender();
       askAI(L('Make my visit plan for today and this week: who to visit first and why, who needs the ANM, and which deliveries to prepare for.', 'आज और इस हफ़्ते का मेरा विज़िट प्लान बनाओ: पहले किसके घर जाऊं और क्यों, किसे ANM को दिखाना है, और किस प्रसव की तैयारी करनी है।')).then(function (res) {
         if (!state.brief || state.brief.token !== token) return;
-        state.brief = res && res.ai ? res : { text: L('AI not reachable right now — the summary above comes straight from your register.', 'अभी AI से जुड़ नहीं पाए — ऊपर का सार सीधे आपके रजिस्टर से है।'), items: [], failed: true };
+        state.brief = res && res.ai ? res : { text: L('AI is busy right now — the summary above comes straight from your register.', 'AI अभी व्यस्त है — ऊपर का सार सीधे आपके रजिस्टर से है।'), items: [], failed: true, err: res && res.err };
         if (location.hash.indexOf('#/dashboard') === 0) rerender();
       });
     },
