@@ -61,6 +61,7 @@
     s = s.replace(RE_HI_DEV, function (m, p, w) { return p + HI_DEV[w]; });
     s = s.replace(/(?:saadhe|saade|sadhe|sade|साढ़े|साढे)\s*(\d+)/g, function (m, n) { return String(+n + 0.5); });
     s = s.replace(/(?:dedh|derh|डेढ़|डेढ)(?=\s)/g, '1.5').replace(/(?:dhai|dhaai|ढाई)(?=\s)/g, '2.5');
+    s = s.replace(/(\d+)\s*(?:point|poin|pt|पॉइंट|पॉइन्ट|प्वाइंट|दशमलव)\s*(\d+)/g, '$1.$2');
     s = s.replace(/\s+/g, ' ').trim();
     return s;
   }
@@ -78,6 +79,7 @@
     visitIn: new RegExp('(?:\\bin|\\bafter)\\s+' + NUM + '\\s*(days?|weeks?|months?)'),
     visitBaad: new RegExp(NUM + '\\s*' + VUNIT + '\\s*(?:ke baad|के बाद|baad|bad|बाद|mein|me|में|later)(?![a-z])'),
     visitNext: /(?:\bnext|\bagle|\bagli|अगले|अगली)\s+(week|hafte|हफ्ते|हफ़्ते|month|mahine|महीने)/,
+    visitTomorrow2: /(?:(?:\bsee|\bvisit|\bcheck|\bcome|again)\s+(?:again\s+|her\s+)?(tomorrow)|(?:\btomorrow|\bkal\b|कल)\s*(?:fir|phir|फिर|dobara|दोबारा|again|aana|आना|aaungi|आऊंगी|dekhna|देखना|visit|विज़िट|check))/,
     visitTomorrow: new RegExp(KW_VISIT + '[^.।]{0,20}?(tomorrow|\\bkal\\b|कल|parso\\w*|परसों)'),
 
     pregKw: /(pregnan|garbh|गर्भ|प्रेग्न|प्रेगन|\bpreg\b|mahine ki|महीने की|महीने का गर्भ|months? along)/,
@@ -116,11 +118,11 @@
     { key: 'blurred_vision', re: /(?:blurr|dhundhla|dhundla|धुंधला|धुँधला|kam dikh|कम दिख)/ },
     { key: 'fever', re: /(?:\bfever\b|bukhar|बुखार)/ },
     { key: 'convulsions', re: /(?:convuls|\bfits?\b|\bdaura|दौरा|दौरे|jhatke|झटके)/ },
-    { key: 'reduced_movement', re: /(?:(?:movement|halchal|harkat|हलचल|हरकत)\s*(?:kam|कम|less)|less movement|reduced movement|not moving)/, noNeg: true },
+    { key: 'reduced_movement', re: /(?:(?:movement|halchal|harkat|हलचल|हरकत)\s*(?:kam|कम|less)|less movement|reduced (?:fetal |foetal |baby'?s? )?movements?|not moving)/, noNeg: true },
     { key: 'breathless', re: /(?:breathless|saans phool|sans phool|सांस फूल|साँस फूल|saans lene me|सांस लेने में)/ },
     { key: 'vomiting', re: /(?:vomit|\bulti\b|उल्टी)/ },
-    { key: 'not_feeding', re: /(?:not feeding|doodh nahi pee|doodh nahi pi|feed nahi|दूध नहीं पी)/, noNeg: true },
-    { key: 'jaundice', re: /(?:jaundice|piliya|पीलिया)/ },
+    { key: 'not_feeding', re: /(?:not feeding|doodh nahi pee|doodh nahi pi|doodh nahi le|dudh nahi pee|dudh nahi le|feed nahi|दूध नहीं पी|दूध नहीं ले)/, noNeg: true },
+    { key: 'jaundice', re: /(?:jaundice|piliya|peeliya|pilia|पीलिया|पिलिया)/ },
     { key: 'cold_baby', re: /(?:\bthanda\b|ठंडा|hypotherm|cold to touch)/ },
     { key: 'abdominal_pain', re: /(?:pet dard|pet me dard|पेट (?:में )?दर्द|abdominal pain|stomach pain)/ }
   ];
@@ -228,6 +230,7 @@
     else if ((m = work.match(RE.visitBaad))) { days = Math.round(parseFloat(m[1]) * unitDays(m[2])); cut(m); }
     else if ((m = work.match(RE.visitNext))) { days = /^(w|h|हफ)/.test(m[1]) ? 7 : 30; cut(m); }
     else if ((m = work.match(RE.visitTomorrow))) { days = /parso|परसों/.test(m[1]) ? 2 : 1; cut(m); }
+    else if ((m = work.match(RE.visitTomorrow2))) { days = 1; cut(m); }
     if (days != null && days > 0 && days <= 180) { out.nextVisitDays = days; out.nextVisitDate = addDays(today, days); }
     else if (date) { out.nextVisitDate = date; out.nextVisitDays = daysBetween(today, date); }
 
@@ -334,6 +337,8 @@
       var mm = work.match(sy.re);
       if (mm && (sy.noNeg || !negated(work, mm.index, mm[0].length))) out.symptoms.push(sy.key);
     });
+    // A measured temperature of 38 °C or more is fever even if the word was not said.
+    if (out.temp != null && out.temp >= 38 && out.symptoms.indexOf('fever') < 0) out.symptoms.push('fever');
 
     if (!out.nextVisitDate) out.missing.push('nextVisit');
     return out;

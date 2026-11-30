@@ -65,7 +65,9 @@ Repo → **Settings → Pages → Deploy from branch → `main` / root** → ope
 
 ### Tests
 ```bash
-node tests/parser.test.js   # 22 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules, AI privacy
+node tests/parser.test.js                 # 24 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules, AI privacy
+node tests/eval.js                        # accuracy on 48 held-out notes (set A): 95.8% of fields before fixes
+node tests/eval.js tests/eval_set_b.json  # fresh set B, 24 notes never used for tuning: 99.0% of fields, 0 name leaks
 ```
 
 ## Pitch deck
