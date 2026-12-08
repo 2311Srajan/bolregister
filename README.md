@@ -65,10 +65,27 @@ Repo → **Settings → Pages → Deploy from branch → `main` / root** → ope
 
 ### Tests
 ```bash
-node tests/parser.test.js                 # 26 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules, AI privacy
+node tests/parser.test.js                 # 27 tests: Hindi, Hinglish, English, negation, newborn, uncertainty, rules, AI privacy, latency log
 node tests/eval.js                        # accuracy on 48 held-out notes (set A): 95.8% of fields before fixes
 node tests/eval.js tests/eval_set_b.json  # fresh set B, 24 notes never used for tuning: 99.0% of fields, 0 name leaks
 ```
+
+## Voice latency (turn-taking)
+
+A voice app feels slow if the worker finishes speaking and waits in silence. `js/latency.js` times each stage of a voice turn on the phone itself, and **Settings → Voice latency** shows p50 / p95 per stage (samples stay on the device; "Copy as JSON" to share them):
+
+| Stage | From → to |
+|---|---|
+| `stt_final` | speech ends (or Stop tapped) → final transcript |
+| `extract` | transcript → structured record |
+| `ai_check` | AI cross-check round trip, per engine |
+| `tts_start` | read-back requested → first audio |
+| `turn_gap` | worker stops speaking → app starts speaking |
+| `confirm_stt` | "haan" ends → recognised and acted on |
+
+**What it found.** In a scripted browser test (mocked speech service: 300 ms to the final transcript, 50 ms to first TTS audio; real AI proxy), the pause between the worker stopping and the app speaking was **~1.97 s** (5 runs). Speech, extraction, AI and TTS accounted for about 0.6 s of it. The rest was fixed UI waits: the "processing" animation was held for at least 1.15 s and read-back waited another 0.45 s. Both were cut (to 0.45 s, overlapping the AI call, and 0.15 s). Same test after the fix: **~0.97 s**. Reproduce with `python tests/voice_latency_browser.py` (Playwright).
+
+On-device extraction is not the bottleneck: p50 0.05 ms, p95 0.14 ms over 1,200 parses in Node (`node tests/eval.js`). Real speech-service latency depends on the phone and network, so measure it on a real phone in Settings.
 
 ## Pitch deck
 [docs/BolRegister_Pitch_Deck.pdf](docs/BolRegister_Pitch_Deck.pdf)
@@ -84,6 +101,7 @@ proxy/worker.js       Cloudflare Worker: holds the Gemini key as a secret
 js/rules.js           configurable clinical alert rules (flag & refer only)
 js/store.js           on-device store, demo seed data, PIN hashing
 js/app.js             screens, speech recognition, read-back, reminders, dashboard
+js/latency.js         on-device voice latency log (p50/p95 per stage)
 sw.js                 offline cache
 tests/                parser + rules tests (plain Node)
 ```

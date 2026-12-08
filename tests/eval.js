@@ -64,4 +64,10 @@ console.log(`Wrong fields caught by a yellow "confirm" flag: ${wrongFlagged}; wr
 groups.forEach(([g]) => console.log(`  ${g}: ${pct(byGroup[g][0], byGroup[g][1])} (${byGroup[g][0]}/${byGroup[g][1]})`));
 Object.keys(byField).forEach((f) => console.log(`  field ${f}: ${byField[f][0]}/${byField[f][1]}`));
 console.log(`Privacy: ${leaks} name leaks across ${set.cases.length} notes × ${nameWords.length} name words`);
+// Extraction latency: every note parsed 50 times on this machine (Node). On a phone, see Settings → Voice latency.
+const times = [];
+for (let k = 0; k < 50; k++) set.cases.forEach((c) => { const t = process.hrtime.bigint(); P.parse(c.text, { today: set.today, patients }); times.push(Number(process.hrtime.bigint() - t) / 1e6); });
+times.sort((a, b) => a - b);
+const q = (p) => times[Math.min(times.length - 1, Math.floor(p * times.length))].toFixed(3);
+console.log(`Extraction latency (Node, ${times.length} parses): p50 ${q(0.5)} ms, p95 ${q(0.95)} ms, max ${times[times.length - 1].toFixed(2)} ms`);
 console.log('Misses:\n  ' + misses.join('\n  '));

@@ -463,3 +463,8 @@ input[type=range] { accent-color: var(--blue); width: 140px; }
 .vx-i.soon { background: #EEF5FF; } .vx-i.soon em { color: var(--blue-d); font-weight: 700; }
 .vx-i.past em { color: #B45309; }
 .sec-h.blue span { background: #E3EEFD; color: var(--blue-d); }
+
+/* voice latency table */
+table.lat{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 10px}
+table.lat th,table.lat td{padding:6px 4px;border-bottom:1px solid #e6ecf5;text-align:right}
+table.lat th:first-child,table.lat td:first-child{text-align:left}

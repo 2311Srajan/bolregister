@@ -215,4 +215,18 @@ test('UIP vaccines: birth, 6, 10, 14 weeks with correct due dates', () => {
   assert.strictEqual(R.nextVaccine('2026-11-18', '2026-11-30').key, 'w6');
 });
 
+const LAT = require('../js/latency.js');
+test('Voice latency log: p50/p95 per metric and tag, ignores bad samples, keeps the last 300', () => {
+  LAT.clear();
+  [100, 200, 300, 400, 500].forEach((ms) => LAT.record('stt_final', ms, 'hi-IN'));
+  LAT.record('extract', 2); LAT.record('extract', -5); LAT.record('turn_gap', 999999);
+  const s = LAT.summary();
+  assert.deepStrictEqual(s['stt_final:hi-IN'], { n: 5, p50: 300, p95: 480, max: 500 });
+  assert.strictEqual(s.extract.n, 1);
+  assert.strictEqual(s.turn_gap, undefined);
+  for (let i = 0; i < 400; i++) LAT.record('extract', 1);
+  assert.strictEqual(LAT.samples().length, 300);
+  LAT.clear();
+});
+
 console.log(`\n${passed} tests passed` + (process.exitCode ? ' (with failures)' : ''));

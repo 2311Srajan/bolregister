@@ -7,6 +7,7 @@
   var P = window.BolParser, R = window.BolRules, S = window.Store;
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var hasTTS = 'speechSynthesis' in window;
+  var LAT = window.BolLatency || { now: function () { return Date.now(); }, record: function () { }, summary: function () { return {}; }, clear: function () { } };
   var app = document.getElementById('app');
 
   var state = {
@@ -358,7 +359,8 @@
     r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     var base = ta.value.trim() ? ta.value.trim() + ' ' : '', finalText = '', gotAny = false;
     r.onstart = function () { setRecUI('listening', L('Listening… speak naturally', 'सुन रहे हैं… आराम से बोलें')); startTimer(); };
-    r.onspeechstart = function () { setRecUI('listening speaking', L('Listening…', 'सुन रहे हैं…')); };
+    r.onspeechstart = function () { state.speechEndAt = null; setRecUI('listening speaking', L('Listening…', 'सुन रहे हैं…')); };
+    r.onspeechend = function () { state.speechEndAt = LAT.now(); };
     r.onresult = function (e) {
       var interim = '';
       for (var i = e.resultIndex; i < e.results.length; i++) {
@@ -380,6 +382,8 @@
     };
     r.onend = function () {
       var wasListening = state.listening;
+      if (state.speechEndAt && gotAny) { LAT.record('stt_final', LAT.now() - state.speechEndAt, r.lang); state.turnStart = state.speechEndAt; }
+      state.speechEndAt = null;
       state.listening = false; state.rec = null; clearInterval(state.timerId);
       setRecUI('idle', ta.value.trim() ? L('Got it! Review below or tap the mic to add more', 'मिल गया! नीचे देखें या और जोड़ने के लिए माइक दबाएं') : L('Tap the mic and speak', 'माइक दबाएं और बोलें'));
       if (wasListening && gotAny && ta.value.trim()) processTranscript(document.querySelector('[data-act="process"]').getAttribute('data-pid'));
@@ -391,7 +395,7 @@
     clearInterval(state.timerId);
     if (state.rec) {
       if (silent) { state.listening = false; try { state.rec.abort(); } catch (e) { } }
-      else { try { state.rec.stop(); } catch (e) { } setRecUI('processing', L('Processing…', 'प्रोसेस हो रहा है…')); }
+      else { if (!state.speechEndAt) state.speechEndAt = LAT.now(); try { state.rec.stop(); } catch (e) { } setRecUI('processing', L('Processing…', 'प्रोसेस हो रहा है…')); }
     }
   }
 
@@ -399,27 +403,34 @@
     var ta = document.getElementById('transcript');
     var text = (ta && ta.value || '').trim();
     if (!text) { toast(L('Please speak or type the visit update first.', 'पहले विज़िट की जानकारी बोलें या लिखें।'), 'warn'); return; }
+    var tParse = LAT.now();
     var r = P.parse(text, { patients: myPatients(), today: today(), patientId: pid || null });
+    LAT.record('extract', LAT.now() - tParse);
+    if (!state.usedVoice) state.turnStart = null;  // typed notes are not a voice turn
     state.draft = draftFromParse(r);
     state.draft.source = state.usedVoice ? 'voice' : 'text';
     var ov = document.getElementById('processing');
     var draft = state.draft, t0 = Date.now();
     var lis = ov ? ov.querySelectorAll('li') : [];
     function tick(i, cls) { if (lis[i]) lis[i].classList.add(cls || 'done'); }
-    if (ov) { ov.hidden = false; [0, 1, 2].forEach(function (i) { setTimeout(function () { tick(i); }, 200 + i * 220); }); }
+    if (ov) { ov.hidden = false; [0, 1, 2].forEach(function (i) { setTimeout(function () { tick(i); }, 60 + i * 110); }); }
     var names = [];
     var pp = draft.patientId ? S.patient(draft.patientId) : null;
     if (pp) [pp.name, pp.nameHi, pp.motherName, pp.motherNameHi].forEach(function (n) { if (n) n.split(/\s+/).forEach(function (w) { names.push(w, w.toLowerCase()); }); });
     else if (draft.name) draft.name.split(/\s+/).forEach(function (w) { names.push(w, w.toLowerCase()); });
+    var tAi = LAT.now();
     var ai = window.BolAI ? window.BolAI.extract(text, names) : Promise.resolve({ engine: null });
     ai.then(function (res) {
+      if (res && res.engine) LAT.record('ai_check', LAT.now() - tAi, res.engine);
       if (state.draft !== draft) return;
       if (res && res.engine && res.data) crossCheck(draft, res);
       else draft.aiStatus = res && res.engine ? 'failed' : 'off';
     }).catch(function () { draft.aiStatus = 'failed'; }).then(function () {
       if (state.draft !== draft) return;
       tick(3, draft.ai ? 'done' : 'skip'); tick(4);
-      setTimeout(function () { go('#/review'); }, Math.max(250, 1150 - (Date.now() - t0)));
+      // Keep the step animation readable but short: it used to hold for 1.15 s, which the latency log showed
+      // was most of the pause before the app spoke back.
+      setTimeout(function () { go('#/review'); }, Math.max(80, 450 - (Date.now() - t0)));
     });
   }
 
@@ -622,7 +633,7 @@
       var root = app.querySelector('main');
       root.addEventListener('input', onReviewInput);
       root.addEventListener('change', onReviewChange);
-      if (settings().autoRead && !state.draft.readOnce) { state.draft.readOnce = true; setTimeout(readBack, 450); }
+      if (settings().autoRead && !state.draft.readOnce) { state.draft.readOnce = true; setTimeout(readBack, 150); }
     },
     unmount: function () { if (hasTTS) speechSynthesis.cancel(); }
   };
@@ -684,24 +695,36 @@
     for (i = 0; i < vs.length; i++) if (vs[i].lang && vs[i].lang.slice(0, 2) === lc.slice(0, 2)) return vs[i];
     return null;
   }
-  function speak(text, onend) {
+  function speak(text, onend, kind) {
     if (!hasTTS) { toast(L('Read-aloud is not supported in this browser.', 'इस ब्राउज़र में पढ़कर सुनाना उपलब्ध नहीं।'), 'warn'); return; }
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(text), lc = locale();
     u.lang = lc; u.rate = +settings().rate || 0.95;
     var v = pickVoice(lc); if (v) u.voice = v;
     if (onend) u.onend = onend;
+    var tSpeak = LAT.now();
+    u.onstart = function () {
+      var t = LAT.now();
+      LAT.record('tts_start', t - tSpeak, lc);
+      if (kind === 'readback' && state.turnStart) { LAT.record('turn_gap', t - state.turnStart); state.turnStart = null; }
+    };
     var b = app.querySelector('[data-act="readBack"]');
     if (b) { b.classList.add('speaking'); u.onend = function () { b.classList.remove('speaking'); if (onend) onend(); }; }
     speechSynthesis.speak(u);
   }
-  function readBack() { if (state.draft) speak(buildReadback(state.draft)); }
+  function readBack() { if (state.draft) speak(buildReadback(state.draft), null, 'readback'); }
 
   function listenOnce(cb, prompt) {
     if (!SR) { toast(L('Voice not supported in this browser — use the buttons.', 'इस ब्राउज़र में आवाज़ उपलब्ध नहीं — बटन इस्तेमाल करें।'), 'warn'); return; }
     if (hasTTS) speechSynthesis.cancel();
     var r = new SR(); r.lang = settings().voiceLang === 'hi' ? 'hi-IN' : 'en-IN'; r.interimResults = false; r.maxAlternatives = 3;
-    r.onresult = function (e) { var a = []; for (var i = 0; i < e.results[0].length; i++) a.push(e.results[0][i].transcript.toLowerCase()); cb(a); };
+    var ended = null;
+    r.onspeechend = function () { ended = LAT.now(); };
+    r.onresult = function (e) {
+      var a = []; for (var i = 0; i < e.results[0].length; i++) a.push(e.results[0][i].transcript.toLowerCase());
+      if (ended) LAT.record('confirm_stt', LAT.now() - ended, r.lang);
+      cb(a);
+    };
     r.onerror = function () { toast(L('Didn\'t catch that.', 'समझ नहीं आया।'), 'warn'); };
     try { r.start(); toast(prompt || L('Listening…', 'सुन रहे हैं…')); } catch (e) { }
   }
@@ -1229,6 +1252,23 @@
     }
   };
 
+  /* ---------- voice latency ---------- */
+  function latencyCard() {
+    var sum = LAT.summary(), keys = Object.keys(sum);
+    var names = { stt_final: L('Speech end → final transcript', 'बोलना ख़त्म → पूरा टेक्स्ट'), extract: L('Transcript → record', 'टेक्स्ट → रिकॉर्ड'),
+      ai_check: L('AI cross-check', 'AI जांच'), tts_start: L('Read-back request → first audio', 'पढ़ना शुरू होने में'),
+      turn_gap: L('Pause: you stop → app speaks', 'ठहराव: आप रुकीं → ऐप बोला'), confirm_stt: L('“Haan” → recognised', '“हाँ” → पहचाना') };
+    var rows = keys.length ? keys.map(function (k) {
+      var m = sum[k], base = k.split(':')[0], tag = k.split(':')[1];
+      return '<tr><td>' + esc(names[base] || base) + (tag ? ' <small class="muted">' + esc(tag) + '</small>' : '') + '</td><td>' + m.n + '</td><td>' + m.p50 + '</td><td>' + m.p95 + '</td></tr>';
+    }).join('') : '<tr><td colspan="4" class="muted">' + L('No voice turns yet. Record a visit to measure.', 'अभी कोई माप नहीं। एक विज़िट रिकॉर्ड करें।') + '</td></tr>';
+    return '<div class="card"><div class="card-h"><h3>' + L('Voice latency (this phone)', 'आवाज़ की गति (इस फ़ोन पर)') + '</h3></div>' +
+      '<p class="muted small">' + L('Measured on this device, in milliseconds. Stays on the phone. The pause includes a deliberate 0.15 s gap before read-back.', 'इसी डिवाइस पर, मिलीसेकंड में। डेटा फ़ोन पर ही रहता है। ठहराव में पढ़ने से पहले जानबूझकर 0.15 सेकंड शामिल है।') + '</p>' +
+      '<table class="lat"><thead><tr><th></th><th>n</th><th>p50</th><th>p95</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<button class="btn ghost block" data-act="latCopy">' + L('Copy as JSON', 'JSON कॉपी करें') + '</button>' +
+      '<button class="btn ghost block" data-act="latClear">' + L('Clear measurements', 'माप मिटाएं') + '</button></div>';
+  }
+
   /* ---------- settings ---------- */
   V.settings = {
     render: function () {
@@ -1248,7 +1288,7 @@
         row(L('Read back before saving', 'सेव से पहले पढ़कर सुनाएं'), '<label class="switch"><input type="checkbox" data-set="autoRead"' + (s.autoRead ? ' checked' : '') + '><i></i></label>') +
         row(L('Speaking speed', 'बोलने की गति'), '<input type="range" min="0.6" max="1.3" step="0.05" value="' + s.rate + '" data-set="rate">') +
         row(L('Speech recognition', 'आवाज़ पहचान'), '<span class="tag ' + (SR ? 'ok' : 'new') + '">' + (SR ? L('Available', 'उपलब्ध') : L('Text fallback', 'टेक्स्ट विकल्प')) + '</span>') + '</div>' +
-        aiSettings() +
+        aiSettings() + latencyCard() +
         '<div class="card"><div class="card-h"><h3>' + L('Clinical alert rules', 'क्लिनिकल चेतावनी नियम') + '</h3>' + (sup ? '<span class="tag new">' + L('Editable', 'बदल सकते हैं') + '</span>' : '<span class="tag">' + ic('lock', 12) + ' ' + L('ANM only', 'सिर्फ़ ANM') + '</span>') + '</div>' +
         '<p class="muted small">' + L('Alerts only flag a record and direct the worker to a qualified professional. The app never diagnoses or prescribes.', 'चेतावनी सिर्फ़ रिकॉर्ड को चिह्नित करती है और योग्य स्वास्थ्य कर्मी के पास भेजती है। ऐप कभी निदान या दवा नहीं बताता।') + '</p>' +
         '<form id="thForm" class="th-grid">' + TH.map(function (x) { return '<label><span>' + esc(x[1]) + '</span><input type="number" step="0.1" name="' + x[0] + '" value="' + th[x[0]] + '"' + (sup ? '' : ' disabled') + '></label>'; }).join('') +
@@ -1425,6 +1465,12 @@
         rerender();
       });
     },
+    latCopy: function () {
+      var txt = JSON.stringify({ device: navigator.userAgent, summary: LAT.summary() }, null, 1);
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast(L('Copied', 'कॉपी हो गया'), 'ok'); }, function () { toast(txt); });
+      else toast(txt);
+    },
+    latClear: function () { LAT.clear(); rerender(); },
     exportCsv: function () {
       var rows = [['id', 'name', 'name_hi', 'type', 'status', 'asha', 'village', 'age', 'months_or_days', 'last_visit', 'last_bp', 'last_hb', 'last_weight', 'next_visit', 'alert_level']];
       myPatients().forEach(function (p) {
