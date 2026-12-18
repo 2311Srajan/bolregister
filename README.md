@@ -113,6 +113,12 @@ Why on-device extraction first, with AI as a cross-check? It runs offline in vil
 - The AI assistant sees only anonymised tokens, is told never to diagnose or invent data, and every AI answer is labelled as a suggestion to check.
 - All demo patients are fictional.
 
+## My role
+A solo entry for Scaler's Build for Bharat hackathon. I used Claude Code to build faster. I decided what to build and tested it.
+
+- **Mine:** the idea of a voice-first register for ASHA workers, the choice of features, and trying the app with a real microphone.
+- **Built with Claude Code:** most commits here were written with it, including the parser, the AI cross-check and proxy, newborn care and the tests. They carry a co-author line.
+
 ## Roadmap
 Bhashini / IndicWhisper for 10+ Indian languages offline · encrypted sync to ANMOL / RCH portal · SMS reminders to beneficiaries · supervisor web console · pilot with 50–100 ASHAs.
 
